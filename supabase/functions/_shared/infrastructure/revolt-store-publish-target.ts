@@ -17,6 +17,9 @@ export interface StoreProduct {
   storage?: string | null;
   isActive?: boolean;
   badges?: string[];
+  display?: string | null;
+  batteryHealth?: number | null;
+  specs?: { label: string; value: string }[];
 }
 
 /** Los campos de productInputSchema de REVOLT-LAP (lo que PUT /api/products/:id exige). */

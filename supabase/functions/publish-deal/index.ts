@@ -251,6 +251,64 @@ Deno.serve(async (req) => {
     }
   }
 
+  // ---- Flyers: el recortador local (DEAL-STUDIO) toma de la cola los que
+  // están 'queued'; el dashboard arma la imagen con DEAL-WEB /api/flyer. ----
+  if (body.action === "flyer-list") {
+    const { data, error } = await supabase
+      .from("flyers")
+      .select("id, product_id, source_url, specs, status, cutout_url, cutout_note, error, created_at, updated_at")
+      .order("created_at", { ascending: false })
+      .limit(40);
+    return error ? json({ error: error.message }, 500) : json({ data });
+  }
+
+  if (body.action === "flyer-create") {
+    const sourceUrl = String(body.sourceUrl ?? "");
+    if (!/^https:\/\//.test(sourceUrl)) return json({ error: "Falta la foto (sourceUrl https)." }, 400);
+    const { data, error } = await supabase
+      .from("flyers")
+      .insert({
+        product_id: typeof body.productId === "string" ? body.productId : null,
+        source_url: sourceUrl,
+        specs: body.specs && typeof body.specs === "object" ? body.specs : {},
+      })
+      .select("id")
+      .single();
+    return error ? json({ error: error.message }, 500) : json({ data });
+  }
+
+  // Guarda las specs editadas (el recorte no cambia).
+  if (body.action === "flyer-save") {
+    if (!body.specs || typeof body.specs !== "object") return json({ error: "Faltan specs." }, 400);
+    const { error } = await supabase.from("flyers").update({ specs: body.specs }).eq("id", String(body.id ?? ""));
+    return error ? json({ error: error.message }, 500) : json({ data: { ok: true } });
+  }
+
+  // Vuelve a recortar (falló, o se quiere otra pasada).
+  if (body.action === "flyer-retry") {
+    const { error } = await supabase
+      .from("flyers")
+      .update({ status: "queued", error: null })
+      .eq("id", String(body.id ?? ""))
+      .neq("status", "cutting");
+    return error ? json({ error: error.message }, 500) : json({ data: { ok: true } });
+  }
+
+  if (body.action === "flyer-delete") {
+    const { error } = await supabase.from("flyers").delete().eq("id", String(body.id ?? ""));
+    return error ? json({ error: error.message }, 500) : json({ data: { ok: true } });
+  }
+
+  // Subir una foto propia desde el dashboard: URL firmada para un solo PUT.
+  if (body.action === "flyer-upload") {
+    const ext = ({ "image/png": "png", "image/webp": "webp" } as Record<string, string>)[String(body.contentType)] ?? "jpg";
+    const path = `sources/${crypto.randomUUID()}.${ext}`;
+    const { data, error } = await supabase.storage.from("flyers").createSignedUploadUrl(path);
+    if (error || !data) return json({ error: error?.message ?? "No se pudo crear la subida." }, 500);
+    const publicUrl = supabase.storage.from("flyers").getPublicUrl(path).data.publicUrl;
+    return json({ data: { uploadUrl: data.signedUrl, publicUrl } });
+  }
+
   const storeBaseUrl = Deno.env.get("REVOLT_STORE_BASE_URL");
   const storeAdminPassword = Deno.env.get("REVOLT_STORE_ADMIN_PASSWORD");
   if (!storeBaseUrl || !storeAdminPassword) {
@@ -281,6 +339,36 @@ Deno.serve(async (req) => {
           isActive: p.isActive !== false,
           inTransit: (p.badges ?? []).some((b) => b.trim().toUpperCase() === "EN CAMINO"),
         })),
+      });
+    } catch (err) {
+      console.error(err);
+      return json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  }
+
+  // Datos de una laptop de la tienda para armar su flyer: fotos y specs.
+  if (body.action === "flyer-source") {
+    try {
+      const store = new RevoltStorePublishTarget(storeBaseUrl, storeAdminPassword);
+      const p = await store.fetchProduct(String(body.productId ?? ""));
+      if (!p) return json({ error: "Esa laptop ya no está en la tienda." }, 404);
+      const gpu = (p.specs ?? []).find((s) => /gpu|gr[aá]fica|video/i.test(s.label))?.value ?? null;
+      return json({
+        data: {
+          productId: p.id,
+          name: p.name,
+          brand: p.brand ?? null,
+          processor: p.processor ?? null,
+          ram: p.ram ?? null,
+          storage: p.storage ?? null,
+          display: p.display ?? null,
+          batteryHealth: p.batteryHealth ?? null,
+          gpu,
+          price: Number(p.price),
+          currency: p.currency,
+          images: p.images ?? [],
+          descriptionText: storeDescriptionToText(p.description ?? "").slice(0, 1500),
+        },
       });
     } catch (err) {
       console.error(err);
