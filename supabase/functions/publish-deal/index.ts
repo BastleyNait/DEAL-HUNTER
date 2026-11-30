@@ -256,7 +256,9 @@ Deno.serve(async (req) => {
   if (body.action === "flyer-list") {
     const { data, error } = await supabase
       .from("flyers")
-      .select("id, product_id, source_url, specs, status, cutout_url, cutout_note, error, created_at, updated_at")
+      .select(
+        "id, product_id, source_url, specs, status, cutout_url, cutout_note, error, created_at, updated_at, cover_url, cover_product_id, cover_specs",
+      )
       .order("created_at", { ascending: false })
       .limit(40);
     return error ? json({ error: error.message }, 500) : json({ data });
@@ -370,6 +372,99 @@ Deno.serve(async (req) => {
           descriptionText: storeDescriptionToText(p.description ?? "").slice(0, 1500),
         },
       });
+    } catch (err) {
+      console.error(err);
+      return json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  }
+
+  // Flyer como portada: se arma la imagen final en la nube (DEAL-WEB
+  // /api/flyer), se sube a R2 por la tienda y queda primera en las fotos del
+  // producto. Facebook la toma sola: el publicador relee las fotos de la tienda
+  // antes de postear. Una portada anterior de otro flyer se saca.
+  if (body.action === "flyer-set-cover" || body.action === "flyer-remove-cover") {
+    try {
+      const { data: flyer, error } = await supabase
+        .from("flyers")
+        .select("id, product_id, specs, status, cutout_url, cover_url, cover_product_id")
+        .eq("id", String(body.id ?? ""))
+        .maybeSingle();
+      if (error || !flyer) return json({ error: "Ese flyer no existe." }, 404);
+      const store = new RevoltStorePublishTarget(storeBaseUrl, storeAdminPassword);
+
+      const syncPublication = async (productId: string, images: string[]) => {
+        const { data: pubs } = await supabase
+          .from("publications")
+          .update({ image_urls: images })
+          .eq("store_product_id", productId)
+          .select("facebook_status");
+        return (pubs ?? []).some((p) => p.facebook_status === "posted");
+      };
+
+      if (body.action === "flyer-remove-cover") {
+        if (!flyer.cover_url || !flyer.cover_product_id) return json({ data: { ok: true } });
+        const product = await store.fetchProduct(flyer.cover_product_id);
+        if (product) {
+          const images = product.images.filter((u) => u !== flyer.cover_url);
+          await store.updateImages(product.id, images);
+          await syncPublication(product.id, images);
+        }
+        await supabase
+          .from("flyers")
+          .update({ cover_url: null, cover_product_id: null, cover_specs: null, cover_set_at: null })
+          .eq("id", flyer.id);
+        return json({ data: { ok: true } });
+      }
+
+      const productId = String(body.productId ?? flyer.product_id ?? "");
+      if (!productId) return json({ error: "Elige a qué laptop de la tienda va esta portada." }, 400);
+      if (flyer.status !== "ready" || !flyer.cutout_url) return json({ error: "El recorte todavía no está listo." }, 400);
+      const product = await store.fetchProduct(productId);
+      if (!product) return json({ error: "Esa laptop ya no está en la tienda." }, 404);
+
+      // La misma URL que usa el dashboard para la vista previa.
+      const specs = Object.fromEntries(
+        Object.entries((flyer.specs ?? {}) as Record<string, unknown>).filter(([, v]) => v !== "" && v != null && v !== false),
+      );
+      const d = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ s: specs, c: flyer.cutout_url }))))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+      const renderBase = (Deno.env.get("FLYER_RENDER_URL") ?? "https://deal-hunter-revolt.vercel.app").replace(/\/+$/, "");
+      const rendered = await fetch(`${renderBase}/api/flyer?d=${d}`);
+      if (!rendered.ok) return json({ error: `No se pudo armar el flyer: ${await rendered.text()}` }, 502);
+      const png = new Uint8Array(await rendered.arrayBuffer());
+      const coverUrl = await store.uploadImage(png, `flyer-${product.slug.slice(0, 40)}.png`, "image/png");
+
+      // Portadas anteriores de este producto (de este u otro flyer) salen.
+      const { data: previous } = await supabase
+        .from("flyers")
+        .select("id, cover_url")
+        .eq("cover_product_id", productId)
+        .not("cover_url", "is", null);
+      const old = new Set((previous ?? []).map((p) => p.cover_url as string));
+      const images = [coverUrl, ...product.images.filter((u) => !old.has(u))];
+      await store.updateImages(productId, images);
+      const facebookPosted = await syncPublication(productId, images);
+
+      const others = (previous ?? []).map((p) => p.id).filter((id) => id !== flyer.id);
+      if (others.length) {
+        await supabase
+          .from("flyers")
+          .update({ cover_url: null, cover_product_id: null, cover_specs: null, cover_set_at: null })
+          .in("id", others);
+      }
+      await supabase
+        .from("flyers")
+        .update({
+          product_id: flyer.product_id ?? productId,
+          cover_url: coverUrl,
+          cover_product_id: productId,
+          cover_specs: flyer.specs,
+          cover_set_at: new Date().toISOString(),
+        })
+        .eq("id", flyer.id);
+      return json({ data: { coverUrl, slug: product.slug, facebookPosted } });
     } catch (err) {
       console.error(err);
       return json({ error: err instanceof Error ? err.message : String(err) }, 500);

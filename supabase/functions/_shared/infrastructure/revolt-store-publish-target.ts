@@ -120,6 +120,38 @@ export class RevoltStorePublishTarget implements StorePublishTarget {
    * GET y se aborta si alguno no está.
    */
   async updateDescription(productId: string, description: string): Promise<StoreProduct> {
+    return this.updateFields(productId, { description });
+  }
+
+  /** Cambia solo las fotos (por ejemplo, el flyer como portada). */
+  async updateImages(productId: string, images: string[]): Promise<StoreProduct> {
+    return this.updateFields(productId, { images });
+  }
+
+  /** Sube una imagen a R2 vía /api/upload y devuelve su URL pública. */
+  async uploadImage(bytes: Uint8Array, fileName: string, contentType: string): Promise<string> {
+    const formData = new FormData();
+    formData.append("images", new Blob([bytes], { type: contentType }), fileName);
+    const res = await fetch(`${this.baseUrl}/api/upload`, {
+      method: "POST",
+      headers: { "x-admin-password": this.adminPassword },
+      body: formData,
+    });
+    if (!res.ok) throw new Error(`REVOLT-LAP /api/upload error ${res.status}: ${await res.text()}`);
+    const [url] = ((await res.json()) as { urls: string[] }).urls;
+    if (!url) throw new Error("REVOLT-LAP /api/upload no devolvió la URL.");
+    return url;
+  }
+
+  /**
+   * PUT exige el producto completo (lo que falta lo pone en [] o en su valor
+   * por defecto), así que se reenvía cada campo tal como vino del GET con solo
+   * `patch` cambiado, y se verifica que el resto haya quedado igual.
+   */
+  private async updateFields(
+    productId: string,
+    patch: Partial<Record<(typeof PRODUCT_INPUT_KEYS)[number], unknown>>,
+  ): Promise<StoreProduct> {
     const res = await fetch(`${this.baseUrl}/api/products/${encodeURIComponent(productId)}`, {
       headers: { "x-admin-password": this.adminPassword },
     });
@@ -131,7 +163,7 @@ export class RevoltStorePublishTarget implements StorePublishTarget {
       if (!(key in current)) throw new Error(`El producto ${productId} no trae "${key}"; no se toca.`);
       body[key] = current[key];
     }
-    body.description = description;
+    Object.assign(body, patch);
 
     const put = await fetch(`${this.baseUrl}/api/products/${encodeURIComponent(productId)}`, {
       method: "PUT",
@@ -141,9 +173,9 @@ export class RevoltStorePublishTarget implements StorePublishTarget {
     if (!put.ok) throw new Error(`REVOLT-LAP PUT ${productId} error ${put.status}: ${await put.text()}`);
     const saved = ((await put.json()) as { data: Record<string, unknown> }).data;
 
-    // Todo menos la descripción tiene que haber quedado igual.
+    // Todo lo que no se pidió cambiar tiene que haber quedado igual.
     for (const key of PRODUCT_INPUT_KEYS) {
-      if (key === "description") continue;
+      if (key in patch) continue;
       if (JSON.stringify(saved[key]) !== JSON.stringify(current[key])) {
         throw new Error(`El campo "${key}" de ${productId} cambió al guardar; revísalo en /admin.`);
       }
