@@ -20,6 +20,13 @@ import { DEFAULT_WORKSTATION_MODELS, WORKSTATION_TITLE_PATTERN } from "./worksta
 const LATITUDE_PREMIUM_SUFFIX = `[\\s-]*(?:\\d{1,2}(?:\\.\\d)?\\s*(?:"|”|''|in(?:ch)?|-inch)?\\s*)?e?[79]\\d{3}\\b`;
 const DELL_PREMIUM_PATTERN = `\\bxps\\b|\\bprecision\\b|\\blatitude${LATITUDE_PREMIUM_SUFFIX}`;
 
+/**
+ * ThinkPad de las series X1 y P, con o sin "ThinkPad" delante: "X1 Carbon",
+ * "Yoga X1", "ThinkPad P15s Gen 2", "Lenovo P15v Gen 1", "P1 Gen 3".
+ */
+export const THINKPAD_X1_P_PATTERN =
+  "\\bthink\\s*pad\\s*(?:x1|p\\d)|\\bx1\\s*(?:carbon|yoga|nano|extreme|titanium|tablet)\\b|\\byoga\\s*x1\\b|\\bp1[4-7][sv]?\\s*(?:gen|g)\\s*\\d|\\bp1\\s*(?:gen|g)\\s*\\d|\\bp5[0-3]s?\\b";
+
 export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   marketplaceId: "EBAY_US",
   // 177 = "PC Laptops & Netbooks" en eBay US.
@@ -36,7 +43,17 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   sellerTrustTiers: [{ minFeedbackScore: 200, minFeedbackPercentage: 99 }],
   // 1 punto cada $4 por encima de $200, hasta 15 (a $260). Una P15s con P520 a
   // $230 baja de 89 a ~75; la referencia (P15v con P620 a $199) no cambia.
-  overBudgetPenalty: { usdPerPoint: 4, maxPoints: 15 },
+  // Empieza en $220, no en $200: hasta ahí se compra seguido (ThinkBook 15 G2 a
+  // $220, X1 Yoga Gen 5 a $219.99, las dos revendidas con buen margen). Desde
+  // $200 la ThinkBook bajaba a 68 y ya no se avisaba.
+  // ThinkPad X1 y P no restan hasta $250 (pedido del dueño): son las que más
+  // se revenden (X1 Yoga Gen 5 a S/ 1.600, P15s Gen 2 con T500 a S/ 1.890).
+  overBudgetPenalty: {
+    usdPerPoint: 4,
+    maxPoints: 15,
+    startUsd: 220,
+    modelStarts: [{ label: "ThinkPad X1 / P", pattern: THINKPAD_X1_P_PATTERN, flags: "i", startUsd: 250 }],
+  },
   workstationModels: DEFAULT_WORKSTATION_MODELS,
   // Reacondicionados (2000/2500) con "Best Offer" habilitado pueden listar hasta
   // acá: la idea es ofertar y bajar el precio final a <= maxPriceUsd antes de
@@ -300,6 +317,9 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
       flags: "i",
       maxPriceUsd: 260,
     },
+    // ThinkPad X1 hasta $250, igual que el tramo sin penalización de arriba:
+    // sin esto una X1 Carbon de $240 se descartaba por precio antes de puntuar.
+    { label: "ThinkPad X1 / P", pattern: THINKPAD_X1_P_PATTERN, flags: "i", maxPriceUsd: 250 },
   ],
   /**
    * Se escapaban publicaciones buenas. Auditado contra eBay en vivo (468
@@ -458,7 +478,9 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
     { label: "Dynabook Portégé / Tecra", pattern: "port[ée]g[ée]|portege|dynabook|tecra", flags: "i", weight: 0.8 },
     // ThinkBook es la línea de negocio chica de Lenovo: no llega a ThinkPad,
     // pero se revende mejor que una de consumo (antes caía al valor de respaldo).
-    { label: "Lenovo ThinkBook", pattern: "think\\s*book", flags: "i", weight: 0.7 },
+    // Era 0.7; en la práctica se revende casi como una ThinkPad L o E: una 15 G2
+    // i5 11.ª salió a S/ 1.350 contra S/ 1.400 de la L15 y la E14.
+    { label: "Lenovo ThinkBook", pattern: "think\\s*book", flags: "i", weight: 0.92 },
     { label: "HP ProBook", pattern: "probook", flags: "i", weight: 0.68 },
     { label: "Dell Precision / Surface Laptop", pattern: "precision|surface\\s*laptop", flags: "i", weight: 0.55 },
     { label: "Dell Latitude", pattern: "latitude", flags: "i", weight: 0.5 },

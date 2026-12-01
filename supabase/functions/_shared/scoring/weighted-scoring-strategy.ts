@@ -17,6 +17,10 @@ export function createWeightedScoringStrategy(
   ],
 ): ScoringStrategy {
   const penalties = createScorePenalties(config.scorePenalties);
+  const modelStarts = (config.overBudgetPenalty?.modelStarts ?? []).map((m) => ({
+    re: new RegExp(m.pattern, m.flags),
+    startUsd: m.startUsd,
+  }));
 
   return {
     score(listing: ListingDetail, ctx: ScoringContext): ScoringResult {
@@ -31,9 +35,11 @@ export function createWeightedScoringStrategy(
       // no restaba más: una P15v con P620 a $299 sacaba 95, igual que a $199.
       // Ahora cada pocos dólares de más resta un punto, hasta un máximo.
       const over = config.overBudgetPenalty;
+      const modelStart = modelStarts.find((m) => m.re.test(listing.title))?.startUsd ?? 0;
+      const overStart = Math.max(ctx.maxPriceUsd, over?.startUsd ?? 0, modelStart);
       const overPoints =
-        over && listing.price != null && listing.price > ctx.maxPriceUsd
-          ? Math.min(over.maxPoints, (listing.price - ctx.maxPriceUsd) / over.usdPerPoint)
+        over && listing.price != null && listing.price > overStart
+          ? Math.min(over.maxPoints, (listing.price - overStart) / over.usdPerPoint)
           : 0;
       const score = Math.min(
         100,

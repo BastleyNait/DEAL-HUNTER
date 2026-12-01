@@ -1,6 +1,7 @@
 import type { ListingAspect, ModelTierConfig } from "./types.ts";
 import { extractBatteryPercent, extractRamGb, extractStorageGb } from "./hardware-signals.ts";
 import { type DedicatedGpu, detectDedicatedGpu, isDesignGrade } from "./dedicated-gpu.ts";
+import { seriesHighlights, thinkPadSeriesOf } from "./thinkpad-series.ts";
 
 /**
  * El título y la descripción que trae eBay están escritos para que el
@@ -321,6 +322,7 @@ function screenLine(screenSize: string | null, text: string): string | null {
 
 function buildDescription(input: {
   audience: Audience;
+  title: string;
   modelLine: string;
   condition: string | null;
   cpuLabel: string | null;
@@ -354,9 +356,22 @@ function buildDescription(input: {
     input.batteryPct != null ? `* Batería: ${input.batteryPct}% de su capacidad original.` : null,
   ].filter((l): l is string => Boolean(l));
 
+  // La guía comercial del dueño por serie de ThinkPad (domain/thinkpad-series.ts):
+  // gancho, a quién va dirigida y sus puntos fuertes. Se suma a lo de arriba,
+  // no lo reemplaza: el encabezado sigue siendo el de la gráfica o el 2 en 1.
+  const series = thinkPadSeriesOf(input.title);
+  const seriesBlock = series
+    ? [
+        `🔹 ThinkPad Serie ${series.series} · ${series.hook}: ${series.focus}.`,
+        `* Ideal para: ${series.idealClient}.`,
+        ...seriesHighlights(series, input.title, Boolean(input.gpu)).map((h) => `* ${h}.`),
+      ]
+    : [];
+
   const lines = [
     `🟦 ${headline.title}: ${input.modelLine}`,
     `${headline.intro}${cpuSentence}`,
+    ...seriesBlock,
     `🔹 Estado: ${conditionSentence(input.condition)}`,
     "🔹 Especificaciones técnicas:",
     "",
@@ -388,6 +403,7 @@ export const ruleBasedMarketingCopy: MarketingCopyGenerator = {
       title: buildTitle(brand, audience, ram, storageGb, gpu),
       description: buildDescription({
         audience,
+        title: input.title,
         modelLine: extractModelLine(input.title),
         condition: input.condition,
         cpuLabel: input.cpuLabel,

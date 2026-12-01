@@ -2,11 +2,44 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import type { EvaluatedDeal, NotificationChannel } from "../domain/types.ts";
 import { chipsText, labelDeal, PLAIN_HEADLINE } from "../domain/deal-labels.ts";
 import { needsBatteryGradeReview } from "../domain/hardware-signals.ts";
+import { estimateResale, thinkPadSeriesOf } from "../domain/thinkpad-series.ts";
+import { DEFAULT_SEARCH_CONFIG } from "../domain/default-config.ts";
 import { getApprovedChatIds } from "./telegram-recipients.ts";
 import { dealKeyboard, recordAlertMessages } from "./telegram-deal-reactions.ts";
 
 export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Mismo flete y tipo de cambio que el precio sugerido de la tienda.
+const RESALE_COSTS = {
+  freightUsd: DEFAULT_SEARCH_CONFIG.publishMarkupFlatUsd,
+  usdToPen: DEFAULT_SEARCH_CONFIG.publishUsdToPenRate,
+};
+
+const pen = (n: number) => `S/ ${n.toLocaleString("es-PE")}`;
+
+/**
+ * "📊 Serie T · Estándar Corporativo — vendiste T14 Gen 2i a S/ 1.500 → ganancia
+ * aprox. S/ 598". La serie y el gancho son la guía comercial del dueño; la
+ * ganancia sale de lo que ya se vendió de esa serie (domain/thinkpad-series.ts).
+ */
+export function seriesLine(deal: Pick<EvaluatedDeal, "title" | "price">): string | null {
+  const series = thinkPadSeriesOf(deal.title);
+  const resale = estimateResale(deal.title, deal.price, RESALE_COSTS);
+  if (!series && !resale) return null;
+  const name = series ? `Serie ${series.series} · ${series.hook}` : resale!.label;
+  if (!resale) return `📊 ${escapeHtml(name)}`;
+  return `📊 ${escapeHtml(name)} — vendiste ${escapeHtml(resale.reference)} → ganancia aprox. <b>${pen(resale.profitPen)}</b>`;
+}
+
+/** Para el resumen: "Serie T +S/ 598". */
+function seriesTag(deal: EvaluatedDeal): string | null {
+  const series = thinkPadSeriesOf(deal.title);
+  const resale = estimateResale(deal.title, deal.price, RESALE_COSTS);
+  if (!series && !resale) return null;
+  const name = series ? `Serie ${series.series}` : resale!.label;
+  return resale ? `${name} +${pen(resale.profitPen)}` : name;
 }
 
 export function formatMessage(deal: EvaluatedDeal): string {
@@ -32,6 +65,8 @@ export function formatMessage(deal: EvaluatedDeal): string {
     `<b>${escapeHtml(deal.title)}</b>`,
     `💵 ${deal.price ?? "?"} ${deal.currency}${deal.isAuction ? " (precio actual, no final)" : ""}${deal.condition ? ` · ${escapeHtml(deal.condition)}` : ""}`,
   ];
+  const series = seriesLine(deal);
+  if (series) lines.push(series);
 
 
   if (missing.length > 0) {
@@ -76,7 +111,7 @@ function formatDigest(deals: EvaluatedDeal[]): string {
   for (const deal of shown) {
     const title = deal.title.length > 58 ? `${deal.title.slice(0, 57)}…` : deal.title;
     const { headline, chips } = labelDeal(deal);
-    const tags = [chipsText([...(headline ? [headline] : []), ...chips]), deal.cpuMatch]
+    const tags = [chipsText([...(headline ? [headline] : []), ...chips]), deal.cpuMatch, seriesTag(deal)]
       .filter(Boolean)
       .join(" · ");
     lines.push(

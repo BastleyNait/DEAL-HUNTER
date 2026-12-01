@@ -492,7 +492,14 @@ export interface SearchConfig {
    * maxPoints. Sin esto, todo lo que pasa de $200 puntuaba igual sin importar
    * el precio.
    */
-  overBudgetPenalty?: { usdPerPoint: number; maxPoints: number };
+  overBudgetPenalty?: {
+    usdPerPoint: number;
+    maxPoints: number;
+    /** Desde qué precio empieza a restar. Sin dato, desde maxPriceUsd. */
+    startUsd?: number;
+    /** Modelos que empiezan a restar más arriba (ThinkPad X1 y P: desde $250). */
+    modelStarts?: { label: string; pattern: string; flags: string; startUsd: number }[];
+  };
   /** Estaciones de trabajo cuya generación de CPU se deduce del modelo (ver WorkstationModelConfig). */
   workstationModels?: WorkstationModelConfig[];
   // Excepción para reacondicionados con "Best Offer": el precio de lista puede
