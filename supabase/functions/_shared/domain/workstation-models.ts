@@ -26,7 +26,7 @@ const AMD_RE = /\b(?:amd|ryzen)\b/i;
  * Precision. Mismo criterio que el tope de $260 (brandPriceCaps).
  */
 export const WORKSTATION_TITLE_PATTERN =
-  "\\bthink\\s*pad\\s*p\\d|\\bp1[457][sv]?\\s*(?:gen|g)\\s*\\d|\\bp1\\s*gen\\s*\\d|\\b(?:lenovo|thinkpad)\\b.*\\bp[57][23]\\b|\\bzbook\\b|\\bprecision\\b";
+  "\\bthink\\s*pad\\s*p\\d|\\bp1[4-7][sv]?\\s*(?:gen|g)\\s*\\d|\\bp1\\s*gen\\s*\\d|\\b(?:lenovo|thinkpad)\\b.*\\bp[57][23]\\b|\\bzbook\\b|\\bprecision\\b";
 const WORKSTATION_TITLE_RE = new RegExp(WORKSTATION_TITLE_PATTERN, "i");
 
 export function isWorkstationTitle(title: string): boolean {
@@ -52,6 +52,7 @@ function intelPattern(family: number, gen: number, tier: number) {
  * que cpuPatterns (i7 12.ª = 8).
  */
 export const WORKSTATION_CPU_PATTERNS = [
+  intelPattern(9, 13, 8),
   intelPattern(9, 12, 8),
   intelPattern(9, 11, 7),
   intelPattern(9, 10, 5),
@@ -175,6 +176,17 @@ export const DEFAULT_WORKSTATION_MODELS: WorkstationModelConfig[] = [
   precision(["3550", "3551", "5550", "5750", "7550", "7750"], 10),
   precision(["3560", "3561", "5560", "5760", "7560", "7760"], 11),
   precision(["3570", "3571", "5570", "5770", "7670", "7770"], 12),
+  // 13.ª (dic 2026): P14s Gen 4, P16s/P16 Gen 2 (Gen 1 = 12.ª), P1 Gen 6,
+  // ZBook G10, Precision 3580/5680/7680. Las P14s Gen 5 ya son Core Ultra: no
+  // se deducen por modelo, entran por la CPU del título.
+  lenovoGen("p14s", 4, 13),
+  lenovoGen("p16s", 1, 12),
+  lenovoGen("p16s", 2, 13),
+  lenovoGen("p16", 1, 12),
+  lenovoGen("p16", 2, 13),
+  lenovoGen("p1", 6, 13),
+  zbook(10, 13),
+  precision(["3580", "3581", "5680", "7680", "7780"], 13),
   // Generaciones anteriores. Sin decir i5/i7/i9 se supone i7 y se confirma con
   // el detalle; en las de 8.ª solo vale la i9 (la i7 8.ª no se busca), así que
   // ahí tiene que decir i9 en el título o el resumen.

@@ -539,7 +539,7 @@ export class HuntService {
         if (vram == null) return false;
         return vram >= 4 || (vram >= 2 && d.price != null && d.price < 200);
       })
-      .filter((d) => !/^Intel i5\b/.test(d.cpuMatch ?? ""))
+      .filter((d) => !/^Intel (?:i5|Core Ultra 5)\b/.test(d.cpuMatch ?? ""))
       .map((d) => ({ ...d, score: workstationScore(d.price, d.gpu, d.score, d.isAuction) }))
       .filter((d) => d.score >= config.gpuSpecial.workstationAlertMinScore)
       .sort((a, b) => b.score - a.score);

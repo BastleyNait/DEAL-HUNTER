@@ -27,6 +27,62 @@ const DELL_PREMIUM_PATTERN = `\\bxps\\b|\\bprecision\\b|\\blatitude${LATITUDE_PR
 export const THINKPAD_X1_P_PATTERN =
   "\\bthink\\s*pad\\s*(?:x1|p\\d)|\\bx1\\s*(?:carbon|yoga|nano|extreme|titanium|tablet)\\b|\\byoga\\s*x1\\b|\\bp1[4-7][sv]?\\s*(?:gen|g)\\s*\\d|\\bp1\\s*(?:gen|g)\\s*\\d|\\bp5[0-3]s?\\b";
 
+const SEP = "[\\s®™_-]*";
+function newerIntel(family: number, gen: number, tier: number) {
+  return {
+    label: `Intel i${family} ${gen}th gen`,
+    pattern: `\\bi${family}${SEP}${gen}\\d{2,3}[a-z0-9]{0,3}\\b|(?=.*\\bi${family}\\b)(?=.*\\b${gen}[\\s-]*th[\\s-]*gen(?:eration)?\\b)`,
+    flags: "i",
+    tier,
+  };
+}
+function coreUltra(n: number, tier: number) {
+  return {
+    label: `Intel Core Ultra ${n}`,
+    pattern: `\\bcore${SEP}ultra${SEP}${n}\\b|\\bultra${SEP}${n}[\\s_-]*[12]\\d{2}[a-z]{0,2}\\b`,
+    flags: "i",
+    tier,
+  };
+}
+function ryzen(n: number, series: number, tier: number) {
+  return {
+    label: `AMD Ryzen ${n} ${series}`,
+    pattern: `\\b(?:ryzen${SEP}${n}(?:[\\s-]*pro)?|r${n})[\\s-]?${String(series)[0]}\\d{3}[a-z]{0,2}\\b`,
+    flags: "i",
+    tier,
+  };
+}
+
+/**
+ * CPUs más nuevas que la i7 12.ª (dic 2026): una X1 Carbon Gen 11 con
+ * i7-1365U a $185 no se reconocía. Mismas etiquetas que el resto, así
+ * simplifyCpu, special-deals y el bot de estaciones las leen igual.
+ */
+export const NEWER_CPU_PATTERNS = [
+  coreUltra(9, 8),
+  coreUltra(7, 8),
+  newerIntel(7, 14, 8),
+  newerIntel(7, 13, 8),
+  { label: "AMD Ryzen AI", pattern: "\\bryzen[\\s®™_-]*ai\\b", flags: "i", tier: 8 },
+  ryzen(7, 8000, 8),
+  coreUltra(5, 7),
+  newerIntel(5, 14, 7),
+  newerIntel(5, 13, 7),
+  ryzen(5, 8000, 7),
+  ryzen(7, 6000, 7),
+  ryzen(5, 6000, 6),
+];
+
+/** Las nuevas que van con la i7 12.ª: prioritarias, hasta $250 y urgentes. */
+export const NEWER_TOP_CPU_LABELS = [
+  "Intel Core Ultra 9",
+  "Intel Core Ultra 7",
+  "Intel i7 14th gen",
+  "Intel i7 13th gen",
+  "AMD Ryzen AI",
+  "AMD Ryzen 7 8000",
+];
+
 export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   marketplaceId: "EBAY_US",
   // 177 = "PC Laptops & Netbooks" en eBay US.
@@ -102,6 +158,18 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
     { query: "11800h", sort: "price", maxPages: 1 },
     { query: "11370h", sort: "price", maxPages: 1 },
 
+    // --- 13.ª gen, Core Ultra, Ryzen 6000 (dic 2026) ---
+    // Medido: 1335u trajo 56 bajo $250 que ninguna otra veta veía, 1345u 22,
+    // 1355u 10, "i5 13th gen" 8. 1360p, 7840u y 8840u no traían nada.
+    { query: "1335u", sort: "price", maxPages: 1 },
+    { query: "1345u", sort: "price", maxPages: 1 },
+    { query: "1355u", sort: "price", maxPages: 1 },
+    { query: "1365u", sort: "price", maxPages: 1 },
+    { query: "i5 13th gen", sort: "newlyListed", maxPages: 1 },
+    { query: "i7 13th gen", sort: "newlyListed", maxPages: 1 },
+    { query: "core ultra", sort: "newlyListed", maxPages: 1 },
+    { query: "6850u", sort: "price", maxPages: 1 },
+
     // --- Intel 12va gen ---
     { query: "1235u", sort: "price", maxPages: 1 },
     { query: "1240p", sort: "price", maxPages: 1 },
@@ -151,7 +219,7 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   ],
   // 10 vetas por corrida: con el cron cada 15 min, el pool completo (~42) se
   // recorre cada ~1 hora sin pasarse de la cuota diaria de la Browse API.
-  profilesPerRun: 10,
+  profilesPerRun: 14,
   maxCandidatesPerRun: 30,
   // Solo avisa lo que supera este puntaje, sea compra directa o subasta.
   notifyScoreAbove: 70,
@@ -176,7 +244,17 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   // avisos, siempre que superen notifyScoreAbove.
   // Las i7 10.ª, 11.ª y 12.ª son las que más salen. La i5 12.ª sigue (3 de las
   // primeras 6 compras); la i5 11.ª no.
-  priorityCpus: ["Intel i7 12th gen", "Intel i7 11th gen", "Intel i7 10th gen", "Intel i5 12th gen"],
+  // Lo más nuevo (13.ª/14.ª, Core Ultra, Ryzen 8000/AI) también.
+  priorityCpus: [
+    ...NEWER_TOP_CPU_LABELS,
+    "Intel i7 12th gen",
+    "Intel i7 11th gen",
+    "Intel i7 10th gen",
+    "Intel Core Ultra 5",
+    "Intel i5 14th gen",
+    "Intel i5 13th gen",
+    "Intel i5 12th gen",
+  ],
   // ThinkPad serie X (X1 Carbon/Yoga/Nano, X13, X390...): prioritaria por línea.
   priorityModels: [
     {
@@ -187,7 +265,8 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   ],
   // i7 12.ª: se estira hasta $250 (lo más que se paga por una). Las demás
   // siguen con los topes de siempre.
-  cpuPriceCaps: [{ cpuLabel: "Intel i7 12th gen", maxPriceUsd: 250 }],
+  // Lo más nuevo de ese nivel, igual (ver migración 0063 para el dashboard).
+  cpuPriceCaps: ["Intel i7 12th gen", ...NEWER_TOP_CPU_LABELS].map((cpuLabel) => ({ cpuLabel, maxPriceUsd: 250 })),
   /**
    * Tipo de oferta "2 en 1": laptops convertibles (la pantalla gira 360° o se
    * separa y funcionan como tablet) que además cumplen todo lo demás — precio,
@@ -281,7 +360,15 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
     maxPriceUsd: 220,
     minRamGb: 16,
     minStorageGb: 512,
-    cpuLabels: ["Intel i5 12th gen", "Intel i7 11th gen", "AMD Ryzen 7 5000", "AMD Ryzen 5 7000", "AMD Ryzen 7 7000"],
+    cpuLabels: [
+      "Intel i5 12th gen",
+      "Intel i7 11th gen",
+      "AMD Ryzen 7 5000",
+      "AMD Ryzen 5 7000",
+      "AMD Ryzen 7 7000",
+      // Las más nuevas rinden igual o más que esas.
+      ...NEWER_CPU_PATTERNS.map((p) => p.label),
+    ],
     // ThinkPad X1 Yoga: urgente siempre que sea compra directa, hasta $250 y sin problemas.
     modelOverrides: [{ label: "ThinkPad X1 Yoga", pattern: "\\bx1\\s*yoga\\b|\\byoga\\s*x1\\b", flags: "i", maxPriceUsd: 250 }],
     issuePattern:
@@ -578,6 +665,13 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
     // estrictamente mejores que las que sí están (i7 11va / R7 4000 / R5 5000)
     // al mismo tope de precio. Si no las querés, se sacan del array en la fila
     // de `search_config` sin redeployar.
+    //
+    // Lo más nuevo (13.ª/14.ª, Core Ultra, Ryzen 6000/8000/AI) va primero y en
+    // el tier más alto que ya existía (8): subir el máximo a 9 bajaría el
+    // puntaje de todo lo demás. 13 y 14 exigen "th" en la forma sin modelo
+    // ("13th gen"): "ThinkBook 14 Gen 2" o "Yoga 7 14 Gen 7" es el tamaño de
+    // pantalla, no la generación.
+    ...NEWER_CPU_PATTERNS,
     {
       label: "Intel i7 12th gen",
       pattern: "\\bi7[\\s®™_-]*12\\d{2,3}[a-z0-9]{0,3}\\b|(?=.*\\bi7\\b)(?=.*\\b12[\\s-]*(?:th)?[\\s-]*gen(?:eration)?\\b)",
