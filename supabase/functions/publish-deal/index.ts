@@ -178,6 +178,15 @@ Deno.serve(async (req) => {
     return json({ data: { autoPublish: body.enabled } });
   }
 
+  // Interruptor "Varias ciudades": apagado (por defecto) el publicador usa
+  // solo la ciudad principal (Arequipa); encendido, también las demás.
+  if (body.action === "facebook-multi") {
+    if (typeof body.enabled !== "boolean") return json({ error: "Falta enabled (true/false)." }, 400);
+    const { error } = await supabase.from("publisher_status").upsert({ id: 1, multi_location: body.enabled });
+    if (error) return json({ error: error.message }, 500);
+    return json({ data: { multiLocation: body.enabled } });
+  }
+
   // Prueba del bot de estaciones de trabajo: manda un mensaje de prueba a cada
   // chat configurado y devuelve qué contestó Telegram (sin exponer el token).
   if (body.action === "workstation-bot-test") {
