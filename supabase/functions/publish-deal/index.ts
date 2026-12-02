@@ -266,7 +266,7 @@ Deno.serve(async (req) => {
     const { data, error } = await supabase
       .from("flyers")
       .select(
-        "id, product_id, source_url, specs, status, cutout_url, cutout_note, error, created_at, updated_at, cover_url, cover_product_id, cover_specs",
+        "id, product_id, source_url, specs, status, cutout_url, cutout_plain_url, cutout_note, error, created_at, updated_at, cover_url, cover_product_id, cover_specs",
       )
       .order("created_at", { ascending: false })
       .limit(40);
@@ -395,7 +395,7 @@ Deno.serve(async (req) => {
     try {
       const { data: flyer, error } = await supabase
         .from("flyers")
-        .select("id, product_id, specs, status, cutout_url, cover_url, cover_product_id")
+        .select("id, product_id, specs, status, cutout_url, cutout_plain_url, cover_url, cover_product_id")
         .eq("id", String(body.id ?? ""))
         .maybeSingle();
       if (error || !flyer) return json({ error: "Ese flyer no existe." }, 404);
@@ -435,7 +435,9 @@ Deno.serve(async (req) => {
       const specs = Object.fromEntries(
         Object.entries((flyer.specs ?? {}) as Record<string, unknown>).filter(([, v]) => v !== "" && v != null && v !== false),
       );
-      const d = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ s: specs, c: flyer.cutout_url }))))
+      // Con la casilla "Fondo REVOLT en la pantalla" desmarcada va el recorte tal cual.
+      const cutout = specs.plainScreen && flyer.cutout_plain_url ? flyer.cutout_plain_url : flyer.cutout_url;
+      const d = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ s: specs, c: cutout }))))
         .replace(/\+/g, "-")
         .replace(/\//g, "_")
         .replace(/=+$/, "");
