@@ -260,6 +260,76 @@ Deno.serve(async (req) => {
     }
   }
 
+  // ---- Cola de Facebook editable: ver, editar, sacar de la cola y borrar. ----
+  if (body.action === "facebook-job-get") {
+    const { data, error } = await supabase
+      .from("publications")
+      .select(
+        "item_id, title, description, price_pen, image_urls, facebook_status, facebook_error, facebook_posted_locations, facebook_custom, store_product_id, store_slug",
+      )
+      .eq("item_id", String(body.itemId ?? ""))
+      .maybeSingle();
+    if (error) return json({ error: error.message }, 500);
+    if (!data) return json({ error: "Esa publicación no existe." }, 404);
+    return json({ data });
+  }
+
+  // Guarda lo editado a mano. Queda marcado como propio: antes de publicar ya
+  // no se reemplaza con lo de la tienda (facebook-sync lo respeta).
+  if (body.action === "facebook-job-save") {
+    const patch: Record<string, unknown> = { facebook_custom: true };
+    if (typeof body.title === "string") {
+      const title = body.title.trim();
+      if (!title) return json({ error: "El título no puede quedar vacío." }, 400);
+      patch.title = title.slice(0, 99);
+    }
+    if (typeof body.description === "string") patch.description = body.description.trim().slice(0, 9000);
+    if (body.pricePen !== undefined) {
+      const price = Number(body.pricePen);
+      if (!Number.isFinite(price) || price <= 0) return json({ error: "Precio inválido." }, 400);
+      patch.price_pen = Math.round(price);
+    }
+    if (Array.isArray(body.imageUrls)) {
+      const urls = body.imageUrls.map(String).filter((u: string) => /^https:\/\//.test(u));
+      if (urls.length === 0) return json({ error: "Tiene que quedar al menos una foto." }, 400);
+      patch.image_urls = urls;
+    }
+    const allowed = ["none", "queued", "posted", "skipped", "failed"];
+    if (typeof body.status === "string") {
+      if (!allowed.includes(body.status)) return json({ error: "Estado inválido." }, 400);
+      patch.facebook_status = body.status;
+      if (body.status === "queued") patch.facebook_error = null;
+    }
+    const { error } = await supabase.from("publications").update(patch).eq("item_id", String(body.itemId ?? ""));
+    return error ? json({ error: error.message }, 500) : json({ data: { ok: true } });
+  }
+
+  // Vuelve a tomar título, texto, precio y fotos de la tienda (deshace lo editado).
+  if (body.action === "facebook-job-reset") {
+    const { error } = await supabase
+      .from("publications")
+      .update({ facebook_custom: false })
+      .eq("item_id", String(body.itemId ?? ""));
+    return error ? json({ error: error.message }, 500) : json({ data: { ok: true } });
+  }
+
+  // Saca de la cola sin borrar nada (queda "sin publicar en Facebook").
+  if (body.action === "facebook-job-unqueue") {
+    const { error } = await supabase
+      .from("publications")
+      .update({ facebook_status: "none", facebook_error: null })
+      .eq("item_id", String(body.itemId ?? ""))
+      .in("facebook_status", ["queued", "failed", "skipped"]);
+    return error ? json({ error: error.message }, 500) : json({ data: { ok: true } });
+  }
+
+  // Borra el registro de la publicación (la laptop de la tienda no se toca;
+  // si se vuelve a encolar se crea de nuevo desde la tienda).
+  if (body.action === "facebook-job-delete") {
+    const { error } = await supabase.from("publications").delete().eq("item_id", String(body.itemId ?? ""));
+    return error ? json({ error: error.message }, 500) : json({ data: { ok: true } });
+  }
+
   // ---- Flyers: el recortador local (DEAL-STUDIO) toma de la cola los que
   // están 'queued'; el dashboard arma la imagen con DEAL-WEB /api/flyer. ----
   if (body.action === "flyer-list") {
@@ -542,11 +612,13 @@ Deno.serve(async (req) => {
       const itemId = String(body.itemId ?? "");
       const { data: row, error } = await supabase
         .from("publications")
-        .select("store_product_id, description")
+        .select("store_product_id, description, facebook_custom")
         .eq("item_id", itemId)
         .maybeSingle();
       if (error) throw new Error(error.message);
       if (!row) return json({ error: "Esa publicación no existe." }, 404);
+      // Editada a mano en la cola del dashboard: se publica tal cual quedó.
+      if (row.facebook_custom) return json({ data: null });
       // Publicaciones viejas sin producto en la tienda: se postean como están.
       if (!row.store_product_id) return json({ data: null });
 
