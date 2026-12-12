@@ -329,7 +329,24 @@ const MISSING_STORAGE_PHRASE_RE =
   /\b(?:no|without|missing|sin)\s*(?:hard\s*(?:drive|disk)|hdd|hd|ssd|nvme|m\.?2|storage|drive|disco(?:\s*duro)?|almacenamiento)\b/i;
 
 export function mentionsNoStorage(text: string): boolean {
-  return MISSING_STORAGE_PHRASE_RE.test(text);
+  return MISSING_STORAGE_PHRASE_RE.test(text) || missingInList("ssd|hdd|nvme").test(text);
+}
+
+/** "NO LCD,SSD,AC,OS" o "No OS/BATT/SSD": lo que falta, dicho en una lista. */
+function missingInList(what: string): RegExp {
+  return new RegExp(String.raw`\b(?:no|without|missing)\s+(?:[\w-]{2,8}\s*[,/&]\s*){0,5}(?:${what})\b(?!\s*(?:issue|damage|crack|scratch|problem|burn|defect|spot|line|bleed))`, "i");
+}
+const NO_SCREEN_RE = missingInList("lcd|screen|display|panel");
+const NO_BATTERY_RE = missingInList("batt|battery");
+const PART_OR_REPAIR_RE = /\bparts?\s*(?:or|and|&|\/)\s*repairs?\b|\bfor\s+completion\b/i;
+
+/** Título de un equipo sin pantalla o para repuesto: no se puede vender como laptop. */
+export function titleDeclaresIncomplete(title: string): boolean {
+  return NO_SCREEN_RE.test(title) || PART_OR_REPAIR_RE.test(title);
+}
+
+export function titleDeclaresNoBattery(title: string): boolean {
+  return NO_BATTERY_RE.test(title);
 }
 
 /**

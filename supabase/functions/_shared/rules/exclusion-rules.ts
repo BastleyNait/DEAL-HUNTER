@@ -8,6 +8,7 @@ import {
   extractBatteryPercent,
   extractStorageGb,
   mentionsNoStorage,
+  titleDeclaresIncomplete,
 } from "../domain/hardware-signals.ts";
 import { createUrgentDealMatcher } from "../domain/urgent-deals.ts";
 import { createCpuMatcher } from "../cpu/cpu-matcher.ts";
@@ -107,6 +108,16 @@ function accessoryForRule(): ExclusionRule {
     id: "part_or_component",
     evaluate(listing: ListingDetail) {
       return ACCESSORY_FOR_RE.test(listing.title) ? { excluded: true, reason: "part_or_component" } : { excluded: false };
+    },
+  };
+}
+
+/** "NO LCD,SSD,AC" o "Part or Repair" en el título. */
+function incompleteTitleRule(): ExclusionRule {
+  return {
+    id: "for_parts_or_not_working",
+    evaluate(listing: ListingDetail) {
+      return { excluded: titleDeclaresIncomplete(listing.title), reason: "for_parts_or_not_working" };
     },
   };
 }
@@ -350,6 +361,7 @@ export function createExclusionRules(config: SearchConfig, lenientUrgent = false
     ...patternRules(config),
     ...titlePatternRules(config),
     accessoryForRule(),
+    incompleteTitleRule(),
     sellerReputationRule(config),
     declaredDamageRule(),
     unitFailureRule(),

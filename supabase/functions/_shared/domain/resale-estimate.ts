@@ -2,7 +2,7 @@ import type { ListingDetail } from "./types.ts";
 import { gpuClass } from "./gpu-class.ts";
 import { gpuLabel, gpuOf } from "./gpu-priority.ts";
 import { vramOfLabel } from "./dedicated-gpu.ts";
-import { extractStorageGb, mentionsNoStorage } from "./hardware-signals.ts";
+import { extractStorageGb, mentionsNoStorage, titleDeclaresIncomplete, titleDeclaresNoBattery } from "./hardware-signals.ts";
 import { readSpecs } from "./listing-specs.ts";
 import { isWorkstationTitle } from "./workstation-models.ts";
 
@@ -39,6 +39,7 @@ const LINE_BASE_PEN: [RegExp, number][] = [
   [/\blatitude\b/i, 1280],
 ];
 const OTHER_BASE_PEN = 1250;
+const CHROMEBOOK_PEN = 600;
 
 /** Lo que suma o resta la CPU. Etiquetas de cpuPatterns. */
 const CPU_PEN: Record<string, number> = {
@@ -123,6 +124,7 @@ function gpuPen(label: string | null, title: string): number {
 export function estimateSalePen(listing: ListingDetail, cpuLabel: string | null): number {
   const title = listing.title;
   const specs = readSpecs(listing);
+  if (/chrome\s*(?:book|os)\b/i.test(title)) return CHROMEBOOK_PEN;
   let pen = LINE_BASE_PEN.find(([re]) => re.test(title))?.[1] ?? OTHER_BASE_PEN;
   pen += CPU_PEN[cpuLabel ?? ""] ?? 0;
   pen += gpuPen(gpuLabel(gpuOf(listing)), title);
@@ -135,8 +137,18 @@ export function estimateSalePen(listing: ListingDetail, cpuLabel: string | null)
   // Convertible (L13 Yoga a S/ 1450); la X1 Yoga ya tiene su precio.
   if (/\byoga\b|x360|2[\s-]?in[\s-]?1/i.test(title) && !/\bx1\b/i.test(title)) pen += 80;
   if (/acceptable/i.test(listing.condition ?? "")) pen -= 200;
-  if (declaresBadBattery(specs.text)) pen -= BAD_BATTERY_PEN;
+  if (declaresBadBattery(specs.text) || titleDeclaresNoBattery(title)) pen -= BAD_BATTERY_PEN;
   return pen;
+}
+
+/**
+ * ¿Se sabe qué es y está completo? Sin RAM o sin disco confirmados (y sin que
+ * diga que viene sin disco) puede ser un cargador o una placa que nombra la
+ * CPU: a $49 "dejaría" S/ 1.100 y encabezaba la lista.
+ */
+export function isResaleCredible(listing: ListingDetail): boolean {
+  const specs = readSpecs(listing);
+  return specs.ramGb > 0 && (specs.storageGb > 0 || mentionsNoStorage(specs.text)) && !titleDeclaresIncomplete(listing.title);
 }
 
 export function profitOf(salePen: number, priceUsd: number | null, costs: ResaleCosts): number | null {
