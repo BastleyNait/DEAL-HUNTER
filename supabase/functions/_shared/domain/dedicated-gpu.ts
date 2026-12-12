@@ -26,6 +26,15 @@ const GPU_PATTERNS: { re: RegExp; build: (m: RegExpMatchArray) => Omit<Dedicated
     build: (m) => ({ name: `NVIDIA Quadro ${m[1].toUpperCase().replace(/\s+/g, " ")}`, professional: true }),
   },
   { re: /\b(?:nvidia\s+)?rtx\s*(a\d{3,4})\b/i, build: (m) => ({ name: `NVIDIA RTX ${m[1].toUpperCase()}`, professional: true }) },
+  // "RTX 4000 Ada": profesional nueva, ya sin la marca Quadro.
+  { re: /\b(?:nvidia\s+)?(?:geforce\s+)?rtx\s*(\d{3,4})\s+ada\b/i, build: (m) => ({ name: `NVIDIA RTX ${m[1]} Ada`, professional: true }) },
+  // RTX 3000/4000/5000/6000/8000 son Quadro aunque el vendedor no lo diga (caso
+  // real: una ZBook Fury G7 salió como "GeForce RTX 3000"). Las GeForce terminan
+  // en 50-90. "RTX 3000 series" sí habla de GeForce: esa no entra.
+  {
+    re: /\b(?:nvidia\s+)?(?:geforce\s+)?rtx\s*([34568]000)\b(?![\s-]*seri)/i,
+    build: (m) => ({ name: `NVIDIA Quadro RTX ${m[1]}`, professional: true }),
+  },
   { re: /\bnvidia\s+(t\d{3,4})\b/i, build: (m) => ({ name: `NVIDIA ${m[1].toUpperCase()}`, professional: true }) },
   {
     re: /\b(?:nvidia\s+)?(?:geforce\s+)?((?:gtx|rtx)\s*\d{4}(?:\s*ti)?)\b/i,

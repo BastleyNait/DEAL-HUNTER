@@ -15,6 +15,7 @@ const STRONG_GPU_RE = new RegExp(
     String.raw`quadro (?:p(?:6\d\d|[1-5]\d{3})|t\d{3,4}|rtx \d{4})`, // P620..P5200, T500..T2000, Quadro RTX 3000+
     String.raw`nvidia t\d{3,4}`,
     String.raw`rtx a\d{3,4}`, // RTX A500..A5500
+    String.raw`rtx \d{3,4} ada`, // RTX 2000 Ada...
     String.raw`geforce gtx (?:1050\s*ti|106\d|107\d|108\d|16\d\d)`,
     String.raw`geforce rtx \d{4}`, // 20xx, 30xx, 40xx
     String.raw`radeon pro (?:wx (?:3[1-9]\d{2}|[4-9]\d{3})|[5-9]\d{3}m?)`,
@@ -35,7 +36,7 @@ const RECENT_WORKSTATION_RE =
 // Las profesionales de entrada (T500, T550, T600, P520) no: van en laptops
 // finas con CPU de bajo consumo, no son estaciones de trabajo "excelentes".
 export function isProfessionalGpuLabel(label: string | null): boolean {
-  return label !== null && /quadro|\brtx a\d|nvidia t\d|radeon pro|según el modelo/i.test(label) && !ENTRY_PRO_RE.test(label);
+  return label !== null && /quadro|\brtx a\d|\brtx \d{3,4} ada|nvidia t\d|radeon pro|según el modelo/i.test(label) && !ENTRY_PRO_RE.test(label);
 }
 
 export function isStrongGpu(gpu: DedicatedGpu | null): boolean {
