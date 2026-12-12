@@ -97,19 +97,6 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   // O 200+ ventas con 99%+: vendedores chicos pero impecables. Una P15s Gen 1
   // a $230-250 de un vendedor con 202 ventas al 100% se descartaba.
   sellerTrustTiers: [{ minFeedbackScore: 200, minFeedbackPercentage: 99 }],
-  // 1 punto cada $4 por encima de $200, hasta 15 (a $260). Una P15s con P520 a
-  // $230 baja de 89 a ~75; la referencia (P15v con P620 a $199) no cambia.
-  // Empieza en $220, no en $200: hasta ahí se compra seguido (ThinkBook 15 G2 a
-  // $220, X1 Yoga Gen 5 a $219.99, las dos revendidas con buen margen). Desde
-  // $200 la ThinkBook bajaba a 68 y ya no se avisaba.
-  // ThinkPad X1 y P no restan hasta $250 (pedido del dueño): son las que más
-  // se revenden (X1 Yoga Gen 5 a S/ 1.600, P15s Gen 2 con T500 a S/ 1.890).
-  overBudgetPenalty: {
-    usdPerPoint: 4,
-    maxPoints: 15,
-    startUsd: 220,
-    modelStarts: [{ label: "ThinkPad X1 / P", pattern: THINKPAD_X1_P_PATTERN, flags: "i", startUsd: 250 }],
-  },
   workstationModels: DEFAULT_WORKSTATION_MODELS,
   // Reacondicionados (2000/2500) con "Best Offer" habilitado pueden listar hasta
   // acá: la idea es ofertar y bajar el precio final a <= maxPriceUsd antes de
@@ -118,7 +105,9 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   // lista, ni en los avisos, ni en el dashboard).
   refurbishedExceptionMaxPrice: 220,
   refurbishedConditionIds: [2000, 2010, 2020, 2030, 2500],
-  greatDealMinScore: 80,
+  // 88 ≈ S/ 850 de ganancia. Con el puntaje por ganancia, 80 triplicaba las
+  // ofertazas (325 en 3 semanas contra 117); con 88 quedan las mismas.
+  greatDealMinScore: 88,
   cheapGreatDeal: { maxPriceUsd: 130, minRamGb: 16, minScore: 70 },
   // Todos los condition IDs de eBay MENOS 7000 ("For parts or not working").
   // Importante: 2010/2020/2030 (Excellent/Very Good/Good - Refurbished), 2750
@@ -427,12 +416,10 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   itemLocationCountry: "US",
   /**
    * Gráfica dedicada primero. La P15v (Quadro P620 4GB) dejó más de S/ 1.000
-   * de ganancia, el mejor margen hasta ahora. Una de diseño suma 12 puntos y
-   * se avisa aunque no llegue al umbral; una GeForce MX o GTX chica suma 6.
+   * de ganancia, el mejor margen hasta ahora. Una de diseño
+   * se avisa aunque no llegue al umbral.
    */
   gpuPriority: {
-    designGradeBonus: 12,
-    otherBonus: 6,
     alwaysNotifyDesignGrade: true,
   },
   /**
@@ -493,11 +480,8 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
    * 16GB+1TB) no cambian. Las búsquedas de gráfica traen hasta este precio.
    * Las que solo entran por acá no van al bot principal (se ven en el
    * dashboard); el bot de estaciones de trabajo avisa solo las profesionales
-   * con puntaje de estación (domain/workstation-score.ts) de
-   * workstationAlertMinScore o más. Con la escala recalibrada (P15v con P620
-   * a $199 = 98), 70 deja pasar, por ejemplo, una P620 a $230, una T1000 a
-   * $300, una T2000 a $350 o una RTX 4000 a $440: ~12 en los 8 días desde
-   * que existe el bot. Una T1000 a $329 o una T2000 a $380 quedan fuera.
+   * con workstationAlertMinScore puntos o más: el mismo puntaje por ganancia
+   * que el resto (70 ≈ S/ 490).
    */
   gpuSpecial: { maxPriceUsd: 500, workstationAlertMinScore: 70 },
   newListingProfiles: [

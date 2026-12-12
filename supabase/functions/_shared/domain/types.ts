@@ -118,25 +118,19 @@ export interface ExclusionRule {
   evaluate(listing: ListingDetail): ExclusionResult;
 }
 
-/** Un factor individual del puntaje (precio, CPU, batería, RAM, storage...). Devuelve 0..1. */
-export interface ScoreFactor {
-  id: string;
-  weight: number;
-  score(listing: ListingDetail, ctx: ScoringContext): number;
-}
-
 export interface ScoringContext {
-  maxPriceUsd: number;
-  cpuTier: number;
-  maxCpuTier: number;
+  /** Etiqueta de cpuPatterns. */
+  cpuLabel: string | null;
 }
 
 export interface ScoringResult {
   score: number;
   isGreatDeal: boolean;
+  /** Venta estimada en soles (domain/resale-estimate.ts). */
+  salePen: number;
 }
 
-/** Puerto: combina los ScoreFactor en un puntaje final + flag de "ofertaza". */
+/** Puerto: puntaje final + flag de "ofertaza". */
 export interface ScoringStrategy {
   score(listing: ListingDetail, ctx: ScoringContext): ScoringResult;
 }
@@ -153,6 +147,8 @@ export interface EvaluatedDeal {
   qualified: boolean;
   rejectReason?: string;
   score: number | null;
+  /** Venta estimada en soles: de acá sale la ganancia. null si no se evaluó o es de antes. */
+  salePen: number | null;
   isGreatDeal: boolean;
   /** CPU de las que pediste ver primero (config.priorityCpus). */
   isPriority: boolean;
@@ -319,13 +315,10 @@ export interface SpecialDealConfig {
 
 /**
  * Las laptops con gráfica dedicada dejan el mejor margen, así que van primero:
- * suman puntos, encabezan los avisos y no se pierden por el umbral de puntaje.
+ * encabezan los avisos y no se pierden por el umbral de puntaje. Lo que valen
+ * está en la venta estimada (domain/resale-estimate.ts).
  */
 export interface GpuPriorityConfig {
-  /** Puntos que suma una gráfica de diseño (Quadro, RTX A, Radeon Pro, o 4GB o más). */
-  designGradeBonus: number;
-  /** Puntos que suma cualquier otra dedicada (MX250, GTX de 2 a 3GB). */
-  otherBonus: number;
   /** Una de diseño se avisa aunque no supere notifyScoreAbove. */
   alwaysNotifyDesignGrade: boolean;
 }
@@ -343,8 +336,7 @@ export interface GpuSpecialConfig {
    * avisa una ESPECIAL GPU con gráfica profesional (Quadro, RTX A, T-series,
    * Radeon Pro) y puntaje de este número o más. El bot principal no avisa las
    * que solo entran por este carril (pasan los topes normales): esas se ven en
-   * el dashboard. Se compara contra el puntaje de estación
-   * (domain/workstation-score.ts), no el general.
+   * el dashboard.
    */
   workstationAlertMinScore: number;
 }
@@ -487,19 +479,6 @@ export interface SearchConfig {
    * aparte porque el mínimo de arriba también se guarda en la fila de config.
    */
   sellerTrustTiers?: { minFeedbackScore: number; minFeedbackPercentage: number }[];
-  /**
-   * Puntos que se restan por cada usdPerPoint por encima de maxPriceUsd, hasta
-   * maxPoints. Sin esto, todo lo que pasa de $200 puntuaba igual sin importar
-   * el precio.
-   */
-  overBudgetPenalty?: {
-    usdPerPoint: number;
-    maxPoints: number;
-    /** Desde qué precio empieza a restar. Sin dato, desde maxPriceUsd. */
-    startUsd?: number;
-    /** Modelos que empiezan a restar más arriba (ThinkPad X1 y P: desde $250). */
-    modelStarts?: { label: string; pattern: string; flags: string; startUsd: number }[];
-  };
   /** Estaciones de trabajo cuya generación de CPU se deduce del modelo (ver WorkstationModelConfig). */
   workstationModels?: WorkstationModelConfig[];
   // Excepción para reacondicionados con "Best Offer": el precio de lista puede

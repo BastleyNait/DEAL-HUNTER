@@ -2,7 +2,8 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import type { EvaluatedDeal, NotificationChannel } from "../domain/types.ts";
 import { chipsText, labelDeal, PLAIN_HEADLINE } from "../domain/deal-labels.ts";
 import { needsBatteryGradeReview } from "../domain/hardware-signals.ts";
-import { estimateResale, thinkPadSeriesOf } from "../domain/thinkpad-series.ts";
+import { profitOf } from "../domain/resale-estimate.ts";
+import { saleReferenceOf, thinkPadSeriesOf } from "../domain/thinkpad-series.ts";
 import { DEFAULT_SEARCH_CONFIG } from "../domain/default-config.ts";
 import { getApprovedChatIds } from "./telegram-recipients.ts";
 import { dealKeyboard, recordAlertMessages } from "./telegram-deal-reactions.ts";
@@ -20,26 +21,31 @@ const RESALE_COSTS = {
 const pen = (n: number) => `S/ ${n.toLocaleString("es-PE")}`;
 
 /**
- * "📊 Serie T · Estándar Corporativo — vendiste T14 Gen 2i a S/ 1.500 → ganancia
- * aprox. S/ 598". La serie y el gancho son la guía comercial del dueño; la
- * ganancia sale de lo que ya se vendió de esa serie (domain/thinkpad-series.ts).
+ * "📊 Serie T · Estándar Corporativo — venta aprox. S/ 1,490 → ganancia aprox.
+ * S/ 628 (vendiste T14 Gen 2i a S/ 1,500)". La venta y la ganancia son las del
+ * puntaje (domain/resale-estimate.ts). En una subasta no hay ganancia que
+ * decir: el precio es la puja del momento.
  */
-export function seriesLine(deal: Pick<EvaluatedDeal, "title" | "price">): string | null {
+export function profitLine(deal: Pick<EvaluatedDeal, "title" | "price" | "salePen" | "isAuction">): string | null {
   const series = thinkPadSeriesOf(deal.title);
-  const resale = estimateResale(deal.title, deal.price, RESALE_COSTS);
-  if (!series && !resale) return null;
-  const name = series ? `Serie ${series.series} · ${series.hook}` : resale!.label;
-  if (!resale) return `📊 ${escapeHtml(name)}`;
-  return `📊 ${escapeHtml(name)} — vendiste ${escapeHtml(resale.reference)} → ganancia aprox. <b>${pen(resale.profitPen)}</b>`;
+  const reference = saleReferenceOf(deal.title);
+  const name = series ? `Serie ${series.series} · ${series.hook}` : reference?.label;
+  const profit = deal.salePen == null || deal.isAuction ? null : profitOf(deal.salePen, deal.price, RESALE_COSTS);
+  const parts = [
+    name ? escapeHtml(name) : null,
+    deal.salePen == null
+      ? null
+      : `venta aprox. ${pen(deal.salePen)}${profit == null ? "" : ` → ganancia aprox. <b>${pen(profit)}</b>`}`,
+  ].filter(Boolean);
+  if (parts.length === 0) return null;
+  return `📊 ${parts.join(" — ")}${reference ? ` (vendiste ${escapeHtml(reference.sales)})` : ""}`;
 }
 
-/** Para el resumen: "Serie T +S/ 598". */
-function seriesTag(deal: EvaluatedDeal): string | null {
+/** Para el resumen: "Serie T · gana S/ 598". */
+function profitTag(deal: EvaluatedDeal): string | null {
   const series = thinkPadSeriesOf(deal.title);
-  const resale = estimateResale(deal.title, deal.price, RESALE_COSTS);
-  if (!series && !resale) return null;
-  const name = series ? `Serie ${series.series}` : resale!.label;
-  return resale ? `${name} +${pen(resale.profitPen)}` : name;
+  const profit = deal.salePen == null || deal.isAuction ? null : profitOf(deal.salePen, deal.price, RESALE_COSTS);
+  return [series ? `Serie ${series.series}` : null, profit == null ? null : `gana ${pen(profit)}`].filter(Boolean).join(" · ") || null;
 }
 
 export function formatMessage(deal: EvaluatedDeal): string {
@@ -65,9 +71,8 @@ export function formatMessage(deal: EvaluatedDeal): string {
     `<b>${escapeHtml(deal.title)}</b>`,
     `💵 ${deal.price ?? "?"} ${deal.currency}${deal.isAuction ? " (precio actual, no final)" : ""}${deal.condition ? ` · ${escapeHtml(deal.condition)}` : ""}`,
   ];
-  const series = seriesLine(deal);
-  if (series) lines.push(series);
-
+  const profit = profitLine(deal);
+  if (profit) lines.push(profit);
 
   if (missing.length > 0) {
     lines.push(`⚠️ ${missing.join(" · ")} — revisar la publicación antes de comprar`);
@@ -111,7 +116,7 @@ function formatDigest(deals: EvaluatedDeal[]): string {
   for (const deal of shown) {
     const title = deal.title.length > 58 ? `${deal.title.slice(0, 57)}…` : deal.title;
     const { headline, chips } = labelDeal(deal);
-    const tags = [chipsText([...(headline ? [headline] : []), ...chips]), deal.cpuMatch, seriesTag(deal)]
+    const tags = [chipsText([...(headline ? [headline] : []), ...chips]), deal.cpuMatch, profitTag(deal)]
       .filter(Boolean)
       .join(" · ");
     lines.push(

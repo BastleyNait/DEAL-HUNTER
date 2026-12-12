@@ -1,6 +1,7 @@
 import type { ListingDetail, SearchConfig } from "./types.ts";
 import { createCpuMatcher } from "../cpu/cpu-matcher.ts";
 import { mentionsOutsideContext } from "./hardware-signals.ts";
+import { declaresBadBattery } from "./resale-estimate.ts";
 import { meetsSpecs, readSpecs } from "./listing-specs.ts";
 
 export interface UrgentDealMatcher {
@@ -20,7 +21,10 @@ export function createUrgentDealMatcher(config: SearchConfig): UrgentDealMatcher
   const issueRe = new RegExp(urgent.issuePattern, urgent.issueFlags);
   const issueContextRe = new RegExp(urgent.issueIgnoreContextPattern, "i");
   const overrides = (urgent.modelOverrides ?? []).map((o) => ({ re: new RegExp(o.pattern, o.flags), max: o.maxPriceUsd }));
+  // La batería muerta va aparte: "Battery failed testing and will need to be
+  // replaced" no tiene ninguna palabra de issuePattern y salía como urgente.
   const mentionsIssue = (text: string) =>
+    declaresBadBattery(text) ||
     mentionsOutsideContext(text, issueRe, { ignoreNegated: true, ignoreContext: issueContextRe });
 
   return {

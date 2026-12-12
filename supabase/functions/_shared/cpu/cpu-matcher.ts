@@ -58,7 +58,3 @@ export function createCpuMatcher(config: SearchConfig): CpuMatcher {
     },
   };
 }
-
-export function maxCpuTier(config: SearchConfig): number {
-  return Math.max(1, ...config.cpuPatterns.map((p) => p.tier));
-}

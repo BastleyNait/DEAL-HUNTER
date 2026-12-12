@@ -120,37 +120,28 @@ export function thinkPadSeriesOf(title: string): ThinkPadSeries | null {
   return series;
 }
 
-export interface ResaleEstimate {
+export interface SaleReference {
   /** "Serie T" o "ThinkBook". */
   label: string;
-  /** Lo que se vendió (o el promedio si hay varias). */
-  reference: string;
-  salePen: number;
-  /** Venta de referencia menos (precio + flete) × tipo de cambio. */
-  profitPen: number;
+  /** "T14 Gen 2i a S/ 1,500, T14s Gen 1 a S/ 1,450". */
+  sales: string;
 }
 
 /**
- * Ganancia aproximada si esta se vende como la(s) de referencia. Usa el mismo
- * flete y tipo de cambio que el precio sugerido (publishMarkupFlatUsd y
- * publishUsdToPenRate). Es una referencia de UNA o dos ventas: orienta, no
- * decide nada.
+ * Lo que ya se vendió de esa serie, para ponerlo al lado de la ganancia
+ * estimada. La ganancia sale de domain/resale-estimate.ts (la misma del
+ * puntaje), no de acá.
  */
-export function estimateResale(
-  title: string,
-  priceUsd: number | null,
-  costs: { freightUsd: number; usdToPen: number },
-): ResaleEstimate | null {
-  if (priceUsd == null) return null;
+export function saleReferenceOf(title: string): SaleReference | null {
   const series = thinkPadSeriesOf(title);
   const entry = series
     ? { label: `Serie ${series.series}`, sales: SERIES.find((s) => s.series === series.series)!.sales }
     : OTHER_REFERENCES.find((o) => o.re.test(title));
   if (!entry || entry.sales.length === 0) return null;
-  const salePen = Math.round(entry.sales.reduce((sum, s) => sum + s.salePen, 0) / entry.sales.length);
-  const reference = entry.sales.map((s) => `${s.model} a S/ ${s.salePen.toLocaleString("es-PE")}`).join(", ");
-  const costPen = (priceUsd + costs.freightUsd) * costs.usdToPen;
-  return { label: entry.label, reference, salePen, profitPen: Math.round(salePen - costPen) };
+  return {
+    label: entry.label,
+    sales: entry.sales.map((s) => `${s.model} a S/ ${s.salePen.toLocaleString("es-PE")}`).join(", "),
+  };
 }
 
 /**

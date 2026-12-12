@@ -6,7 +6,7 @@ import { SupabaseConfigProvider } from "../_shared/infrastructure/supabase-confi
 import { SupabaseDealRepository } from "../_shared/infrastructure/supabase-deal-repository.ts";
 import { SupabaseRunTracker } from "../_shared/infrastructure/supabase-run-tracker.ts";
 import { TelegramNotificationChannel, TelegramSimpleChannel } from "../_shared/infrastructure/telegram-notification-channel.ts";
-import { createWeightedScoringStrategy } from "../_shared/scoring/weighted-scoring-strategy.ts";
+import { createProfitScoringStrategy } from "../_shared/scoring/profit-scoring-strategy.ts";
 
 // Bot de estaciones de trabajo: solo si están las dos secrets.
 // TELEGRAM_WORKSTATION_CHAT_IDS: ids separados por coma.
@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     new SupabaseConfigProvider(supabase),
     new EbayMarketplaceClient(new EbayTokenStore(supabase)),
     new SupabaseDealRepository(supabase),
-    (config) => createWeightedScoringStrategy(config),
+    (config) => createProfitScoringStrategy(config),
     new TelegramNotificationChannel(supabase),
     workstationChannel(),
   );

@@ -11,7 +11,7 @@ import type {
   SearchConfig,
   SearchProfile,
 } from "../domain/types.ts";
-import { createCpuMatcher, maxCpuTier } from "../cpu/cpu-matcher.ts";
+import { createCpuMatcher } from "../cpu/cpu-matcher.ts";
 import { createSpecialDealMatcher } from "../domain/special-deals.ts";
 import { createWorkstationModelMatcher, isWorkstationTitle } from "../domain/workstation-models.ts";
 import { createUrgentDealMatcher, type UrgentDealMatcher } from "../domain/urgent-deals.ts";
@@ -19,7 +19,6 @@ import { createHighSpecMatcher } from "../domain/high-spec-exception.ts";
 import { gpuLabel, gpuOf } from "../domain/gpu-priority.ts";
 import { isDesignGrade, vramOfLabel } from "../domain/dedicated-gpu.ts";
 import { isGpuSpecial, isProfessionalGpuLabel } from "../domain/gpu-special.ts";
-import { workstationScore } from "../domain/workstation-score.ts";
 import { createPriorityCheck } from "../domain/priority.ts";
 import { createExclusionRules, createNormalBudgetCheck, evaluateExclusions } from "../rules/exclusion-rules.ts";
 import {
@@ -174,7 +173,6 @@ export class HuntService {
     const withinNormalBudget = createNormalBudgetCheck(config);
     const preScreenRules = createExclusionRules(config, true);
     const scoringStrategy = this.buildScoringStrategy(config);
-    const maxTier = maxCpuTier(config);
 
     const stats: RunStats = { itemsScanned: 0, candidatesChecked: 0, itemsQualified: 0, duplicatesSkipped: 0 };
 
@@ -327,14 +325,12 @@ export class HuntService {
 
         let score: number | null = null;
         let isGreatDeal = false;
+        let salePen: number | null = null;
         if (qualifies && detail.price != null) {
-          const result = scoringStrategy.score(detail, {
-            maxPriceUsd: config.maxPriceUsd,
-            cpuTier: candidate.cpuTier,
-            maxCpuTier: maxTier,
-          });
+          const result = scoringStrategy.score(detail, { cpuLabel: candidate.cpuLabel });
           score = result.score;
           isGreatDeal = result.isGreatDeal;
+          salePen = result.salePen;
         }
 
         const evaluatedDeal: EvaluatedDeal = this.toEvaluatedDeal(
@@ -349,6 +345,7 @@ export class HuntService {
           qualifies && urgentMatcher.isUrgent(detail),
           qualifies && highSpecMatcher.isHighSpec(detail),
           qualifies && isGpuSpecial(detail, config),
+          salePen,
         );
         evaluatedDeal.aboveNormalBudget = qualifies && !withinNormalBudget(detail);
         await this.dealRepository.save(evaluatedDeal);
@@ -523,8 +520,6 @@ export class HuntService {
    */
   private async notifyWorkstations(config: SearchConfig, deals: EvaluatedDeal[]): Promise<void> {
     if (!this.workstationChannel) return;
-    // Con el puntaje de estación (relativo a la gráfica y al precio), que es el
-    // que va en el mensaje: el general le daba 100 a una T550 de $495.
     const picks = deals
       // Cualquier estación de trabajo (ThinkPad P, ZBook, Precision), con o sin
       // gráfica nombrada. Antes solo las de gráfica profesional del carril
@@ -540,9 +535,8 @@ export class HuntService {
         return vram >= 4 || (vram >= 2 && d.price != null && d.price < 200);
       })
       .filter((d) => !/^Intel (?:i5|Core Ultra 5)\b/.test(d.cpuMatch ?? ""))
-      .map((d) => ({ ...d, score: workstationScore(d.price, d.gpu, d.score, d.isAuction) }))
-      .filter((d) => d.score >= config.gpuSpecial.workstationAlertMinScore)
-      .sort((a, b) => b.score - a.score);
+      .filter((d) => (d.score ?? 0) >= config.gpuSpecial.workstationAlertMinScore)
+      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
     for (const deal of picks) {
       try {
         await this.workstationChannel.notify(deal);
@@ -631,6 +625,7 @@ export class HuntService {
     isUrgent = false,
     isHighSpec = false,
     isGpuSpecialDeal = false,
+    salePen: number | null = null,
   ) {
     const text = `${listing.title} ${listing.descriptionText}`;
     const gpu = gpuOf(listing);
@@ -646,6 +641,7 @@ export class HuntService {
       qualified,
       rejectReason,
       score,
+      salePen,
       isGreatDeal,
       isPriority,
       specialLabel: candidate.specialLabel,
