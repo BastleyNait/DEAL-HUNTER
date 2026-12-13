@@ -186,6 +186,8 @@ export class SupabaseDealRepository implements DealRepository {
       .eq("qualified", true)
       .eq("is_available", true)
       .is("condition_notes", null)
+      // Las que ya cerraron no se muestran: no vale gastar una llamada en ellas.
+      .or(`end_date.is.null,end_date.gt.${new Date().toISOString()}`)
       .order("score", { ascending: false, nullsFirst: false })
       .limit(limit);
     if (error) throw new Error(`No se pudo elegir qué revisar: ${error.message}`);
