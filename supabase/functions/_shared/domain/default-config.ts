@@ -227,6 +227,9 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   refreshAlertWindowMinutes: 40,
   // (costo + $40 de flete al casillero) × 1.60 de margen.
   publishMarkupFlatUsd: 40,
+  // Envío por laptop para la ganancia y el puntaje; el de arriba es solo para el
+  // precio de tienda. El dashboard lo copia en DEAL-WEB src/domain/profit.ts.
+  shippingUsd: 40,
   publishMarkupMultiplier: 1.6,
   // Mismo valor por defecto que NEXT_PUBLIC_USD_RATE en REVOLT-LAP.
   publishUsdToPenRate: 3.7,

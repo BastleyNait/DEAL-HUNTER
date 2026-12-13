@@ -18,7 +18,7 @@ const UNVERIFIED_MAX_SCORE = 50;
  */
 export function createProfitScoringStrategy(config: SearchConfig): ScoringStrategy {
   const penalties = createScorePenalties(config.scorePenalties);
-  const costs = { freightUsd: config.publishMarkupFlatUsd, usdToPen: config.publishUsdToPenRate };
+  const costs = { freightUsd: config.shippingUsd, usdToPen: config.publishUsdToPenRate };
 
   return {
     score(listing: ListingDetail, ctx: ScoringContext): ScoringResult {

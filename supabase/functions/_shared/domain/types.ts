@@ -548,6 +548,8 @@ export interface SearchConfig {
    * el multiplicador es el margen. Editable acá sin redeployar.
    */
   publishMarkupFlatUsd: number;
+  /** Envío por laptop en USD para calcular la ganancia (domain/resale-estimate.ts). */
+  shippingUsd: number;
   publishMarkupMultiplier: number;
   /** Tipo de cambio para convertir el precio de venta a soles (campo `price` de REVOLT-LAP). */
   publishUsdToPenRate: number;

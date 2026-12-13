@@ -12,9 +12,9 @@ export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// Mismo flete y tipo de cambio que el precio sugerido de la tienda.
+// Mismo envío y tipo de cambio que el puntaje.
 const RESALE_COSTS = {
-  freightUsd: DEFAULT_SEARCH_CONFIG.publishMarkupFlatUsd,
+  freightUsd: DEFAULT_SEARCH_CONFIG.shippingUsd,
   usdToPen: DEFAULT_SEARCH_CONFIG.publishUsdToPenRate,
 };
 
