@@ -16,9 +16,9 @@ const UNVERIFIED_MAX_SCORE = 50;
  * venta estimado (domain/resale-estimate.ts). Las penalizaciones de la config
  * (Dell, daño declarado, componente con falla, cargador) siguen aparte.
  */
-export function createProfitScoringStrategy(config: SearchConfig): ScoringStrategy {
+export function createProfitScoringStrategy(config: SearchConfig, usdToPen: number): ScoringStrategy {
   const penalties = createScorePenalties(config.scorePenalties);
-  const costs = { freightUsd: config.shippingUsd, usdToPen: config.publishUsdToPenRate };
+  const costs = { freightUsd: config.shippingUsd, usdToPen };
 
   return {
     score(listing: ListingDetail, ctx: ScoringContext): ScoringResult {

@@ -12,11 +12,11 @@ export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// Mismo envío y tipo de cambio que el puntaje.
-const RESALE_COSTS = {
+// Mismo envío que el puntaje; el dólar del día llega de afuera (exchange-rate.ts).
+const resaleCosts = (usdToPen: number) => ({
   freightUsd: DEFAULT_SEARCH_CONFIG.shippingUsd,
-  usdToPen: DEFAULT_SEARCH_CONFIG.publishUsdToPenRate,
-};
+  usdToPen,
+});
 
 const pen = (n: number) => `S/ ${n.toLocaleString("es-PE")}`;
 
@@ -26,11 +26,14 @@ const pen = (n: number) => `S/ ${n.toLocaleString("es-PE")}`;
  * puntaje (domain/resale-estimate.ts). En una subasta no hay ganancia que
  * decir: el precio es la puja del momento.
  */
-export function profitLine(deal: Pick<EvaluatedDeal, "title" | "price" | "salePen" | "isAuction">): string | null {
+export function profitLine(
+  deal: Pick<EvaluatedDeal, "title" | "price" | "salePen" | "isAuction">,
+  usdToPen: number,
+): string | null {
   const series = thinkPadSeriesOf(deal.title);
   const reference = saleReferenceOf(deal.title);
   const name = series ? `Serie ${series.series} · ${series.hook}` : reference?.label;
-  const profit = deal.salePen == null || deal.isAuction ? null : profitOf(deal.salePen, deal.price, RESALE_COSTS);
+  const profit = deal.salePen == null || deal.isAuction ? null : profitOf(deal.salePen, deal.price, resaleCosts(usdToPen));
   const parts = [
     name ? escapeHtml(name) : null,
     deal.salePen == null
@@ -42,13 +45,13 @@ export function profitLine(deal: Pick<EvaluatedDeal, "title" | "price" | "salePe
 }
 
 /** Para el resumen: "Serie T · gana S/ 598". */
-function profitTag(deal: EvaluatedDeal): string | null {
+function profitTag(deal: EvaluatedDeal, usdToPen: number): string | null {
   const series = thinkPadSeriesOf(deal.title);
-  const profit = deal.salePen == null || deal.isAuction ? null : profitOf(deal.salePen, deal.price, RESALE_COSTS);
+  const profit = deal.salePen == null || deal.isAuction ? null : profitOf(deal.salePen, deal.price, resaleCosts(usdToPen));
   return [series ? `Serie ${series.series}` : null, profit == null ? null : `gana ${pen(profit)}`].filter(Boolean).join(" · ") || null;
 }
 
-export function formatMessage(deal: EvaluatedDeal): string {
+export function formatMessage(deal: EvaluatedDeal, usdToPen: number): string {
   // Los nombres y su jerarquía viven en domain/deal-labels.ts: el encabezado es
   // la etiqueta de más peso y el resto (GPU, 2 en 1, CPU prioritaria...) va
   // como chips, para que una urgente con GPU diga las dos cosas.
@@ -71,7 +74,7 @@ export function formatMessage(deal: EvaluatedDeal): string {
     `<b>${escapeHtml(deal.title)}</b>`,
     `💵 ${deal.price ?? "?"} ${deal.currency}${deal.isAuction ? " (precio actual, no final)" : ""}${deal.condition ? ` · ${escapeHtml(deal.condition)}` : ""}`,
   ];
-  const profit = profitLine(deal);
+  const profit = profitLine(deal, usdToPen);
   if (profit) lines.push(profit);
 
   if (missing.length > 0) {
@@ -109,14 +112,14 @@ function timeLeft(endDate: string | null): string {
  * link directo a la publicación. Un listado de precios sueltos sin título ni
  * link no sirve para decidir nada.
  */
-function formatDigest(deals: EvaluatedDeal[]): string {
+function formatDigest(deals: EvaluatedDeal[], usdToPen: number): string {
   const shown = deals.slice(0, DIGEST_MAX_ITEMS);
   const lines = [`📋 <b>${deals.length} oferta(s) más</b> en esta pasada`, ``];
 
   for (const deal of shown) {
     const title = deal.title.length > 58 ? `${deal.title.slice(0, 57)}…` : deal.title;
     const { headline, chips } = labelDeal(deal);
-    const tags = [chipsText([...(headline ? [headline] : []), ...chips]), deal.cpuMatch, profitTag(deal)]
+    const tags = [chipsText([...(headline ? [headline] : []), ...chips]), deal.cpuMatch, profitTag(deal, usdToPen)]
       .filter(Boolean)
       .join(" · ");
     lines.push(
@@ -144,14 +147,15 @@ export class TelegramSimpleChannel implements NotificationChannel {
     private readonly token: string,
     private readonly chatIds: string[],
     private readonly header: string,
+    private readonly usdToPen: number,
   ) {}
 
   async notify(deal: EvaluatedDeal): Promise<void> {
-    await this.send(`${this.header}\n${formatMessage(deal)}`);
+    await this.send(`${this.header}\n${formatMessage(deal, this.usdToPen)}`);
   }
 
   async notifyDigest(deals: EvaluatedDeal[]): Promise<void> {
-    await this.send(formatDigest(deals));
+    await this.send(formatDigest(deals, this.usdToPen));
   }
 
   private async send(text: string): Promise<void> {
@@ -172,7 +176,10 @@ export class TelegramSimpleChannel implements NotificationChannel {
 }
 
 export class TelegramNotificationChannel implements NotificationChannel {
-  constructor(private readonly supabase: SupabaseClient) {}
+  constructor(
+    private readonly supabase: SupabaseClient,
+    private readonly usdToPen: number,
+  ) {}
 
   /**
    * La alerta va con los botones "🛒 La compro" / "👎 Paso", y se guarda qué
@@ -180,13 +187,13 @@ export class TelegramNotificationChannel implements NotificationChannel {
    * edita la alerta en el chat de todos.
    */
   async notify(deal: EvaluatedDeal): Promise<void> {
-    const text = formatMessage(deal);
+    const text = formatMessage(deal, this.usdToPen);
     const sent = await this.send(text, false, dealKeyboard(deal.itemId));
     await recordAlertMessages(this.supabase, deal.itemId, text, sent);
   }
 
   async notifyDigest(deals: EvaluatedDeal[]): Promise<void> {
-    await this.send(formatDigest(deals), true);
+    await this.send(formatDigest(deals, this.usdToPen), true);
   }
 
   /**

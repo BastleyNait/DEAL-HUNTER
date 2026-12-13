@@ -4,16 +4,17 @@ import { EbayTokenStore } from "../_shared/infrastructure/ebay-token-store.ts";
 import { EbayMarketplaceClient } from "../_shared/infrastructure/ebay-marketplace-client.ts";
 import { SupabaseConfigProvider } from "../_shared/infrastructure/supabase-config-provider.ts";
 import { SupabaseDealRepository } from "../_shared/infrastructure/supabase-deal-repository.ts";
+import { currentUsdToPen } from "../_shared/infrastructure/exchange-rate.ts";
 import { SupabaseRunTracker } from "../_shared/infrastructure/supabase-run-tracker.ts";
 import { TelegramNotificationChannel, TelegramSimpleChannel } from "../_shared/infrastructure/telegram-notification-channel.ts";
 import { createProfitScoringStrategy } from "../_shared/scoring/profit-scoring-strategy.ts";
 
 // Bot de estaciones de trabajo: solo si están las dos secrets.
 // TELEGRAM_WORKSTATION_CHAT_IDS: ids separados por coma.
-function workstationChannel(): TelegramSimpleChannel | null {
+function workstationChannel(usdToPen: number): TelegramSimpleChannel | null {
   const token = Deno.env.get("TELEGRAM_WORKSTATION_BOT_TOKEN");
   const chatIds = (Deno.env.get("TELEGRAM_WORKSTATION_CHAT_IDS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  return token && chatIds.length > 0 ? new TelegramSimpleChannel(token, chatIds, "🖥️ <b>ESTACIÓN DE TRABAJO</b>") : null;
+  return token && chatIds.length > 0 ? new TelegramSimpleChannel(token, chatIds, "🖥️ <b>ESTACIÓN DE TRABAJO</b>", usdToPen) : null;
 }
 
 // Composition root: el único lugar que arma las implementaciones concretas
@@ -35,13 +36,15 @@ Deno.serve(async (req) => {
   const runTracker = new SupabaseRunTracker(supabase);
   const runId = await runTracker.start();
 
+  const usdToPen = await currentUsdToPen(supabase);
+
   const huntService = new HuntService(
     new SupabaseConfigProvider(supabase),
     new EbayMarketplaceClient(new EbayTokenStore(supabase)),
     new SupabaseDealRepository(supabase),
-    (config) => createProfitScoringStrategy(config),
-    new TelegramNotificationChannel(supabase),
-    workstationChannel(),
+    (config) => createProfitScoringStrategy(config, usdToPen),
+    new TelegramNotificationChannel(supabase, usdToPen),
+    workstationChannel(usdToPen),
   );
 
   try {
