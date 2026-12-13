@@ -61,6 +61,14 @@ const TYPICAL_VRAM_GB: Record<string, number> = {
 
 const VRAM_RE = /(\d{1,2})\s?gb\s*(?:of\s+)?(?:gddr\d\w*|vram|dedicated|video|graphics|gpu)\b|(?:gddr\d\w*|vram)\D{0,8}(\d{1,2})\s?gb\b/i;
 
+/**
+ * Corrige un texto ya escrito que llama "GeForce" a una Quadro RTX 3000/4000/
+ * 5000/6000/8000. "RTX 3000 series" (GeForce de verdad) y las Ada no se tocan.
+ */
+export function fixQuadroName(text: string): string {
+  return text.replace(/\bGeForce\s+RTX\s*([34568]000)\b(?![\s-]*(?:seri|ada\b))/gi, "Quadro RTX $1");
+}
+
 export function detectDedicatedGpu(text: string, aspects: ListingAspect[] = []): DedicatedGpu | null {
   const aspectText = aspects
     .filter((a) => /gpu|graphics|video/i.test(a.name))

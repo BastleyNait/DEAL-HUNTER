@@ -1,5 +1,6 @@
 import type { PublishDraft, StorePublishResult, StorePublishTarget } from "../domain/types.ts";
 import { marketingTextToHtml } from "../domain/marketplace-text.ts";
+import { fixQuadroName } from "../domain/dedicated-gpu.ts";
 
 /** Lo que devuelve GET /api/products/:id de REVOLT-LAP (solo los campos que usamos). */
 export interface StoreProduct {
@@ -20,6 +21,7 @@ export interface StoreProduct {
   display?: string | null;
   batteryHealth?: number | null;
   specs?: { label: string; value: string }[];
+  verdict?: string | null;
 }
 
 /** Los campos de productInputSchema de REVOLT-LAP (lo que PUT /api/products/:id exige). */
@@ -121,6 +123,22 @@ export class RevoltStorePublishTarget implements StorePublishTarget {
    */
   async updateDescription(productId: string, description: string): Promise<StoreProduct> {
     return this.updateFields(productId, { description });
+  }
+
+  /**
+   * Corrige el nombre de la gráfica (GeForce → Quadro) en descripción, veredicto
+   * y specs. Devuelve los campos que cambian; con dryRun no guarda nada.
+   */
+  async fixGpuName(product: StoreProduct, dryRun: boolean): Promise<Partial<StoreProduct>> {
+    const patch: Partial<StoreProduct> = {};
+    const description = product.description && fixQuadroName(product.description);
+    if (description !== product.description) patch.description = description;
+    const verdict = product.verdict && fixQuadroName(product.verdict);
+    if (verdict !== product.verdict) patch.verdict = verdict;
+    const specs = product.specs?.map((s) => ({ ...s, value: fixQuadroName(s.value) }));
+    if (JSON.stringify(specs) !== JSON.stringify(product.specs)) patch.specs = specs;
+    if (!dryRun && Object.keys(patch).length) await this.updateFields(product.id, patch);
+    return patch;
   }
 
   /** Cambia solo las fotos (por ejemplo, el flyer como portada). */

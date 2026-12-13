@@ -697,6 +697,30 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Corrige "GeForce RTX 3000" → "Quadro RTX 3000" en laptops ya publicadas en
+  // la tienda. dryRun devuelve lo que cambiaría sin guardar.
+  if (body.action === "store-fix-gpu") {
+    try {
+      const store = new RevoltStorePublishTarget(storeBaseUrl, storeAdminPassword);
+      const ids = Array.isArray(body.productIds) ? body.productIds.map(String).slice(0, 10) : [];
+      const results = [];
+      for (const id of ids) {
+        const product = await store.fetchProduct(id);
+        if (!product) {
+          results.push({ id, status: "not-found" });
+          continue;
+        }
+        const changed = await store.fixGpuName(product, Boolean(body.dryRun));
+        const status = !Object.keys(changed).length ? "unchanged" : body.dryRun ? "dry-run" : "updated";
+        results.push({ id, slug: product.slug, status, changed });
+      }
+      return json({ data: results });
+    } catch (err) {
+      console.error(err);
+      return json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  }
+
   const service = new PublishService(
     new SupabaseConfigProvider(supabase),
     new EbayMarketplaceClient(new EbayTokenStore(supabase)),
