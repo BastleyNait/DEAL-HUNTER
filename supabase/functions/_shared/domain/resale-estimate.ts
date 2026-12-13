@@ -144,7 +144,15 @@ function gpuPen(label: string | null, title: string): number {
   return gamer || !isWorkstationTitle(title) ? Math.round(value * NOT_WORKSTATION_FACTOR) : value;
 }
 
+/** Ofertas con el precio de venta fijado por el dueño: manda sobre la estimación. */
+const OWNER_PRICE_PEN = new Map<string, number>([
+  // P14s Gen 1 R7, 40GB y 1TB: S/ 1830 aun con un USB-C que no carga.
+  ["v1|336881599511|0", 1830],
+]);
+
 export function estimateSalePen(listing: ListingDetail, cpuLabel: string | null): number {
+  const ownerPrice = OWNER_PRICE_PEN.get(listing.id);
+  if (ownerPrice != null) return ownerPrice;
   const title = listing.title;
   const specs = readSpecs(listing);
   if (/chrome\s*(?:book|os)\b/i.test(title)) return CHROMEBOOK_PEN;
