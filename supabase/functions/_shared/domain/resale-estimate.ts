@@ -17,7 +17,7 @@ import { isWorkstationTitle } from "./workstation-models.ts";
  * la ZBook Fury 15 G7 con RTX 3000 ($480), que deja S/ 1700 como mínimo.
  * Además, 16 ofertas tasadas por el dueño el 12 dic 2026: ZBook Firefly G8 sin
  * gráfica S/ 1400 (256GB, 1350), Precision 3560 con 1TB S/ 1500, Latitude 7320
- * con 256GB S/ 1350, Latitude 7410 con 32GB S/ 1400, X1 Carbon 7 S/ 1540, y una
+ * con 256GB S/ 1350, Latitude 7410 con 32GB S/ 1400, X1 Carbon 7 con 256GB S/ 1450, y una
  * X13 Yoga con cámara y USB-C malos, S/ 1000 como mucho.
  * Los precios de la tienda que salieron de la fórmula vieja (costo × margen) no
  * se usaron: enseñarían que pagar más caro deja más.
@@ -49,9 +49,11 @@ const HP_DELL_WORKSTATION_RE = /\bzbook\b|\bprecision\b/i;
 const X1_RE = /\bx1\b/i;
 /**
  * Regla del dueño: con 256GB no se pasa de S/ 1400, salvo una CPU mejor que i5
- * 11.ª e i7 10.ª. La X1 y las que traen gráfica tienen su propio precio.
+ * 11.ª e i7 10.ª. La X1 llega a S/ 1450. Las que traen gráfica tienen su propio
+ * precio.
  */
 const SMALL_DISK_MAX_PEN = 1400;
+const SMALL_DISK_X1_MAX_PEN = 1450;
 const BASIC_CPU_MAX_PEN = 40;
 const OTHER_BASE_PEN = 1250;
 const CHROMEBOOK_PEN = 600;
@@ -165,7 +167,9 @@ export function estimateSalePen(listing: ListingDetail, cpuLabel: string | null)
   // Convertible (L13 Yoga a S/ 1450); la X1 Yoga ya tiene su precio.
   if (/\byoga\b|x360|2[\s-]?in[\s-]?1/i.test(title) && !/\bx1\b/i.test(title)) pen += 80;
   const smallDisk = specs.storageGb > 0 && specs.storageGb < 480;
-  if (smallDisk && cpuPen <= BASIC_CPU_MAX_PEN && !gpu && !X1_RE.test(title)) pen = Math.min(pen, SMALL_DISK_MAX_PEN);
+  if (smallDisk && cpuPen <= BASIC_CPU_MAX_PEN && !gpu) {
+    pen = Math.min(pen, X1_RE.test(title) ? SMALL_DISK_X1_MAX_PEN : SMALL_DISK_MAX_PEN);
+  }
   if (/acceptable/i.test(listing.condition ?? "")) pen -= 200;
   if (findCosmeticNote(title, listing.descriptionText)) pen -= CASE_DAMAGE_PEN;
   if (declaresBadBattery(specs.text) || titleDeclaresNoBattery(title)) pen -= BAD_BATTERY_PEN;
