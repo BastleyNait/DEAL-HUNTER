@@ -338,7 +338,7 @@ function missingInList(what: string): RegExp {
 }
 const NO_SCREEN_RE = missingInList("lcd|screen|display|panel");
 const NO_BATTERY_RE = missingInList("batt|battery");
-const PART_OR_REPAIR_RE = /\bparts?\s*(?:or|and|&|\/)\s*repairs?\b|\bfor\s+completion\b/i;
+const PART_OR_REPAIR_RE = /\bparts?\s*(?:or|and|&|\/)\s*repairs?\b|\bfor\s+completion\b|\bbase\s+only\b/i;
 
 /** Título de un equipo sin pantalla o para repuesto: no se puede vender como laptop. */
 export function titleDeclaresIncomplete(title: string): boolean {

@@ -619,14 +619,6 @@ export interface SearchConfig {
    * defecto real que declarar, lo pone en el título.
    */
   titleExcludePatterns: ExcludePatternConfig[];
-  /** Puntos que se restan por cada usdPerPoint por encima de startUsd, hasta maxPoints. */
-  overBudgetPenalty?: {
-    usdPerPoint: number;
-    maxPoints: number;
-    startUsd: number;
-    /** Modelos que empiezan a restar más arriba (ThinkPad X1 y P: desde $250). */
-    modelStarts?: { label: string; pattern: string; flags: string; startUsd: number }[];
-  };
 }
 
 /** Puerto: de dónde sale el SearchConfig activo (DB hoy, podría ser por-usuario mañana). */

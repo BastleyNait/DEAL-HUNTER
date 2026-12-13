@@ -105,15 +105,8 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
   // lista, ni en los avisos, ni en el dashboard).
   refurbishedExceptionMaxPrice: 220,
   refurbishedConditionIds: [2000, 2010, 2020, 2030, 2500],
-  // Regla del dueño, aparte de la ganancia: 1 punto menos cada $4 por encima de
-  // $220, hasta 15. ThinkPad X1 y P no restan hasta $250. Las ESPECIAL GPU no
-  // restan: tienen su propio tope y ahí manda la ganancia (ZBook Fury a $480).
-  overBudgetPenalty: {
-    usdPerPoint: 4,
-    maxPoints: 15,
-    startUsd: 220,
-    modelStarts: [{ label: "ThinkPad X1 / P", pattern: THINKPAD_X1_P_PATTERN, flags: "i", startUsd: 250 }],
-  },
+  // Pasar de $200 no resta aparte (pedido del dueño): el precio ya baja la
+  // ganancia, y si una más cara deja más, vale más.
   // 88 ≈ S/ 850 de ganancia. Con el puntaje por ganancia, 80 triplicaba las
   // ofertazas (325 en 3 semanas contra 117); con 88 quedan las mismas.
   greatDealMinScore: 88,
