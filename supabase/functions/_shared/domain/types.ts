@@ -48,9 +48,13 @@ export interface ListingAspect {
 }
 
 export interface ListingDetail extends ListingSummary {
-  /** Descripción + shortDescription + item specifics, todo junto: es lo que
-   *  evalúan las reglas y el scoring. */
+  /** Notas del vendedor + descripción + shortDescription + item specifics, todo
+   *  junto: es lo que evalúan las reglas y el scoring. */
   descriptionText: string;
+  /** false si ya se vendió o terminó. */
+  available: boolean;
+  /** "Notas del vendedor" de eBay, aparte de la descripción. '' si no hay. */
+  conditionNotes: string;
   /** Descripción del vendedor en texto plano, para las reglas y las banderas. */
   sellerDescription: string;
   /** La misma descripción con su formato, ya saneada, para mostrarla. */
@@ -198,10 +202,19 @@ export interface EvaluatedDeal {
   /** Título normalizado + precio: detecta republicaciones del mismo equipo. */
   fingerprint: string;
   // Para la vista de detalle del dashboard.
+  conditionNotes: string;
   sellerDescription: string;
   sellerDescriptionHtml: string;
   aspects: ListingAspect[];
   additionalImages: string[];
+}
+
+/** Lo que hace falta de una oferta guardada para volver a evaluarla. */
+export interface SavedCandidate {
+  itemId: string;
+  cpuLabel: string;
+  specialLabel: string | null;
+  specialDemoted: boolean;
 }
 
 /** Puerto: persistencia de ofertas ya evaluadas (hoy Supabase, mañana lo que sea). */
@@ -242,6 +255,11 @@ export interface DealRepository {
     scoreAbove: number;
     excludedSellers: string[];
   }): Promise<string[]>;
+  /**
+   * Ofertas guardadas antes de leer las notas del vendedor, las de mejor
+   * puntaje primero: hay que volver a evaluarlas.
+   */
+  findUnreviewed(limit: number): Promise<SavedCandidate[]>;
   /** Guarda disponibilidad y precio actuales. Devuelve cuántas filas tocó. */
   applyStatuses(statuses: ListingStatus[]): Promise<number>;
 }

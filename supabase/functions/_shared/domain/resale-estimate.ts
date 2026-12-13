@@ -2,8 +2,9 @@ import type { ListingDetail } from "./types.ts";
 import { gpuClass } from "./gpu-class.ts";
 import { gpuLabel, gpuOf } from "./gpu-priority.ts";
 import { vramOfLabel } from "./dedicated-gpu.ts";
-import { extractStorageGb, mentionsNoStorage, titleDeclaresIncomplete, titleDeclaresNoBattery } from "./hardware-signals.ts";
+import { extractStorageGb, findCosmeticNote, mentionsNoStorage, titleDeclaresIncomplete, titleDeclaresNoBattery } from "./hardware-signals.ts";
 import { readSpecs } from "./listing-specs.ts";
+import { findDeclaredDefects } from "./declared-defects.ts";
 import { isWorkstationTitle } from "./workstation-models.ts";
 
 /**
@@ -14,11 +15,15 @@ import { isWorkstationTitle } from "./workstation-models.ts";
  * i5 11.ª S/ 1350 ($187), P15s Gen 2 T500 S/ 1890 ($199), X1 Yoga Gen 5
  * S/ 1600 ($199), L15 Gen 2 i7 S/ 1400 ($193), E14 Gen 3 R5 S/ 1400 ($199), y
  * la ZBook Fury 15 G7 con RTX 3000 ($480), que deja S/ 1700 como mínimo.
+ * Además, 16 ofertas tasadas por el dueño el 12 dic 2026: ZBook Firefly G8 sin
+ * gráfica S/ 1400 (256GB, 1350), Precision 3560 con 1TB S/ 1500, Latitude 7320
+ * con 256GB S/ 1350, Latitude 7410 con 32GB S/ 1400, X1 Carbon 7 S/ 1540, y una
+ * X13 Yoga con cámara y USB-C malos, S/ 1000 como mucho.
  * Los precios de la tienda que salieron de la fórmula vieja (costo × margen) no
  * se usaron: enseñarían que pagar más caro deja más.
  *
- * Es una estimación: lo que no tiene ninguna venta propia (HP sin gráfica,
- * Dell, gráficas de clase 2 y 4) está puesto a criterio. Al vender algo nuevo,
+ * Es una estimación: lo que no tiene ninguna venta propia (gráficas de clase 2
+ * y 4) está puesto a criterio. Al vender algo nuevo,
  * se corrige acá.
  */
 
@@ -38,6 +43,16 @@ const LINE_BASE_PEN: [RegExp, number][] = [
   [/\bprobook\b|\bsurface\b/i, 1300],
   [/\blatitude\b/i, 1280],
 ];
+/** ZBook o Precision sin gráfica de 4GB: se vende como una ejecutiva más. */
+const WORKSTATION_NO_GPU_BASE_PEN = 1400;
+const HP_DELL_WORKSTATION_RE = /\bzbook\b|\bprecision\b/i;
+const X1_RE = /\bx1\b/i;
+/**
+ * Regla del dueño: con 256GB no se pasa de S/ 1400, salvo una CPU mejor que i5
+ * 11.ª e i7 10.ª. La X1 y las que traen gráfica tienen su propio precio.
+ */
+const SMALL_DISK_MAX_PEN = 1400;
+const BASIC_CPU_MAX_PEN = 40;
 const OTHER_BASE_PEN = 1250;
 const CHROMEBOOK_PEN = 600;
 
@@ -84,6 +99,12 @@ const NOT_WORKSTATION_FACTOR = 0.6;
 
 /** Batería declarada muerta o para cambiar: repuesto más la molestia. */
 export const BAD_BATTERY_PEN = 180;
+/** Con dos fallas que se notan, S/ 1000 "y sufriendo"; las caras, 60% de su precio. */
+const SEVERAL_DEFECTS_MAX_PEN = 1000;
+const SEVERAL_DEFECTS_FACTOR = 0.6;
+const NOTICEABLE_DEFECT_PEN = 300;
+/** Grieta o golpe declarado en la carcasa. */
+const CASE_DAMAGE_PEN = 50;
 /** Viene sin disco: un SSD de 512GB. */
 const MISSING_SSD_PEN = 200;
 
@@ -125,20 +146,35 @@ export function estimateSalePen(listing: ListingDetail, cpuLabel: string | null)
   const title = listing.title;
   const specs = readSpecs(listing);
   if (/chrome\s*(?:book|os)\b/i.test(title)) return CHROMEBOOK_PEN;
-  let pen = LINE_BASE_PEN.find(([re]) => re.test(title))?.[1] ?? OTHER_BASE_PEN;
-  pen += CPU_PEN[cpuLabel ?? ""] ?? 0;
-  pen += gpuPen(gpuLabel(gpuOf(listing)), title);
-  if (specs.ramGb >= 32) pen += 120;
+  const gpu = gpuLabel(gpuOf(listing));
+  const hasRealGpu = (vramOfLabel(gpu) ?? 0) >= 4;
+  const cpuPen = CPU_PEN[cpuLabel ?? ""] ?? 0;
+  let pen =
+    HP_DELL_WORKSTATION_RE.test(title) && !hasRealGpu
+      ? WORKSTATION_NO_GPU_BASE_PEN
+      : LINE_BASE_PEN.find(([re]) => re.test(title))?.[1] ?? OTHER_BASE_PEN;
+  pen += cpuPen + gpuPen(gpu, title);
+  // 32GB solo se paga en una estación de trabajo: la T14s Gen 1 con 32GB se
+  // vendió a S/ 1450 y una Latitude 7410 con 32GB vale S/ 1400.
+  if (specs.ramGb >= 32) pen += isWorkstationTitle(title) ? 120 : 0;
   else if (specs.ramGb > 0 && specs.ramGb < 16) pen -= 200;
   const text = `${title} ${listing.descriptionText}`;
   if (mentionsNoStorage(text) && extractStorageGb(text) === 0) pen -= MISSING_SSD_PEN;
   else if (specs.storageGb >= 1000) pen += 120;
-  else if (specs.storageGb > 0 && specs.storageGb < 480) pen -= 60;
+  else if (specs.storageGb > 0 && specs.storageGb < 480) pen -= 50;
   // Convertible (L13 Yoga a S/ 1450); la X1 Yoga ya tiene su precio.
   if (/\byoga\b|x360|2[\s-]?in[\s-]?1/i.test(title) && !/\bx1\b/i.test(title)) pen += 80;
+  const smallDisk = specs.storageGb > 0 && specs.storageGb < 480;
+  if (smallDisk && cpuPen <= BASIC_CPU_MAX_PEN && !gpu && !X1_RE.test(title)) pen = Math.min(pen, SMALL_DISK_MAX_PEN);
   if (/acceptable/i.test(listing.condition ?? "")) pen -= 200;
+  if (findCosmeticNote(title, listing.descriptionText)) pen -= CASE_DAMAGE_PEN;
   if (declaresBadBattery(specs.text) || titleDeclaresNoBattery(title)) pen -= BAD_BATTERY_PEN;
-  return pen;
+  const defects = findDeclaredDefects(`${title}. ${listing.descriptionText}`);
+  if (defects.length === 0) return pen;
+  const discounted = pen - Math.max(...defects.map((d) => d.discountPen));
+  const severalFail = defects.filter((d) => d.discountPen >= NOTICEABLE_DEFECT_PEN).length > 1;
+  if (!severalFail) return Math.max(0, discounted);
+  return Math.min(discounted, Math.max(SEVERAL_DEFECTS_MAX_PEN, Math.round((pen * SEVERAL_DEFECTS_FACTOR) / 10) * 10));
 }
 
 /**

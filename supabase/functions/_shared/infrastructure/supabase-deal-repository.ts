@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import type { DealRepository, EvaluatedDeal, ListingStatus } from "../domain/types.ts";
+import type { DealRepository, EvaluatedDeal, ListingStatus, SavedCandidate } from "../domain/types.ts";
 
 /**
  * PostgREST manda los filtros en la URL (`?item_id=in.(a,b,c...)`). Con ~1.500
@@ -126,6 +126,7 @@ export class SupabaseDealRepository implements DealRepository {
       sellerUsername: row.seller_username,
       sellerFeedbackScore: row.seller_feedback_score,
       sellerFeedbackPercentage: row.seller_feedback_percentage,
+      conditionNotes: row.condition_notes ?? "",
       sellerDescription: row.seller_description ?? "",
       sellerDescriptionHtml: row.seller_description_html ?? "",
       aspects: row.aspects ?? [],
@@ -175,6 +176,25 @@ export class SupabaseDealRepository implements DealRepository {
     });
     if (error) throw new Error(`No se pudo elegir qué refrescar: ${error.message}`);
     return (data ?? []).map((r: { item_id: string }) => r.item_id);
+  }
+
+  async findUnreviewed(limit: number): Promise<SavedCandidate[]> {
+    if (limit <= 0) return [];
+    const { data, error } = await this.supabase
+      .from("seen_listings")
+      .select("item_id, cpu_match, special_label, special_demoted")
+      .eq("qualified", true)
+      .eq("is_available", true)
+      .is("condition_notes", null)
+      .order("score", { ascending: false, nullsFirst: false })
+      .limit(limit);
+    if (error) throw new Error(`No se pudo elegir qué revisar: ${error.message}`);
+    return (data ?? []).map((row) => ({
+      itemId: row.item_id,
+      cpuLabel: row.cpu_match ?? "",
+      specialLabel: row.special_label ?? null,
+      specialDemoted: row.special_demoted ?? false,
+    }));
   }
 
   async applyStatuses(statuses: ListingStatus[]): Promise<number> {
@@ -237,6 +257,7 @@ export class SupabaseDealRepository implements DealRepository {
       bid_count: deal.bidCount,
       // Recién consultado a eBay para evaluarlo: el precio es fresco.
       price_checked_at: new Date().toISOString(),
+      condition_notes: deal.conditionNotes,
       seller_description: deal.sellerDescription,
       seller_description_html: deal.sellerDescriptionHtml,
       aspects: deal.aspects,

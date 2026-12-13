@@ -10,12 +10,14 @@ import type {
   ScoringStrategy,
   SearchConfig,
   SearchProfile,
+  SavedCandidate,
 } from "../domain/types.ts";
 import { createCpuMatcher } from "../cpu/cpu-matcher.ts";
 import { createSpecialDealMatcher } from "../domain/special-deals.ts";
 import { createWorkstationModelMatcher, isWorkstationTitle } from "../domain/workstation-models.ts";
 import { createUrgentDealMatcher, type UrgentDealMatcher } from "../domain/urgent-deals.ts";
 import { createHighSpecMatcher } from "../domain/high-spec-exception.ts";
+import { withDefectNote } from "../domain/declared-defects.ts";
 import { gpuLabel, gpuOf } from "../domain/gpu-priority.ts";
 import { isDesignGrade, vramOfLabel } from "../domain/dedicated-gpu.ts";
 import { isGpuSpecial, isProfessionalGpuLabel } from "../domain/gpu-special.ts";
@@ -113,11 +115,16 @@ function promiseOf(
   return promise;
 }
 
+/** Lo que no sale del detalle de eBay: lo que se reconoció al buscarla. */
+type DealSource = Pick<Candidate, "cpuLabel" | "specialLabel" | "specialDemoted">;
+
 /** Lo que se sabe de un resultado de búsqueda antes de pedir su detalle (título y resumen). */
 function asPreScreenListing(summary: ListingSummary): ListingDetail {
   return {
     ...summary,
     descriptionText: summary.shortDescription,
+    available: true,
+    conditionNotes: "",
     sellerDescription: "",
     sellerDescriptionHtml: "",
     aspects: [],
@@ -165,14 +172,12 @@ export class HuntService {
     const specialMatcher = createSpecialDealMatcher(config);
     const workstationMatcher = createWorkstationModelMatcher(config);
     const urgentMatcher = createUrgentDealMatcher(config);
-    const highSpecMatcher = createHighSpecMatcher(config);
     const isPriority = createPriorityCheck(config);
     // Dos juegos de reglas: el pre-descarte solo ve título y resumen, y ahí lo
     // que falta saber de una posible OFERTA URGENTE (RAM, disco) no descarta.
-    const exclusionRules = createExclusionRules(config);
-    const withinNormalBudget = createNormalBudgetCheck(config);
+    const evaluator = this.createEvaluator(config);
+    const exclusionRules = evaluator.rules;
     const preScreenRules = createExclusionRules(config, true);
-    const scoringStrategy = this.buildScoringStrategy(config);
 
     const stats: RunStats = { itemsScanned: 0, candidatesChecked: 0, itemsQualified: 0, duplicatesSkipped: 0 };
 
@@ -323,31 +328,7 @@ export class HuntService {
           }
         }
 
-        let score: number | null = null;
-        let isGreatDeal = false;
-        let salePen: number | null = null;
-        if (qualifies && detail.price != null) {
-          const result = scoringStrategy.score(detail, { cpuLabel: candidate.cpuLabel });
-          score = result.score;
-          isGreatDeal = result.isGreatDeal;
-          salePen = result.salePen;
-        }
-
-        const evaluatedDeal: EvaluatedDeal = this.toEvaluatedDeal(
-          candidate,
-          detail,
-          qualifies,
-          reason,
-          score,
-          isGreatDeal,
-          isPriority(candidate.cpuLabel, detail.title),
-          // Con el detalle completo: la RAM, el disco y los problemas ya se leen de verdad.
-          qualifies && urgentMatcher.isUrgent(detail),
-          qualifies && highSpecMatcher.isHighSpec(detail),
-          qualifies && isGpuSpecial(detail, config),
-          salePen,
-        );
-        evaluatedDeal.aboveNormalBudget = qualifies && !withinNormalBudget(detail);
+        const evaluatedDeal = evaluator.toDeal(candidate, detail, qualifies, reason);
         await this.dealRepository.save(evaluatedDeal);
 
         if (qualifies) {
@@ -366,9 +347,83 @@ export class HuntService {
     // El refresco va antes del aviso de subastas: ese aviso filtra por precio,
     // y con la puja de cuando se encontró la subasta avisaba equipos que ya
     // iban muy por encima del tope.
-    await this.refreshListings(config);
+    // Revisar una guardada trae también su precio: sale del mismo presupuesto
+    // de llamadas que el refresco.
+    const reviewed = await this.reviewSaved(config, Math.floor(config.refreshCallsPerRun / 2));
+    await this.refreshListings(config, config.refreshCallsPerRun - reviewed);
     await this.notifyClosingAuctions(config);
     return stats;
+  }
+
+  /** Arma las reglas una vez y convierte un detalle ya juzgado en la oferta a guardar. */
+  private createEvaluator(config: SearchConfig) {
+    const rules = createExclusionRules(config);
+    const withinNormalBudget = createNormalBudgetCheck(config);
+    const urgentMatcher = createUrgentDealMatcher(config);
+    const highSpecMatcher = createHighSpecMatcher(config);
+    const isPriority = createPriorityCheck(config);
+    const scoringStrategy = this.buildScoringStrategy(config);
+    return {
+      rules,
+      toDeal: (candidate: DealSource, detail: ListingDetail, qualifies: boolean, reason: string | undefined) => {
+        const result =
+          qualifies && detail.price != null ? scoringStrategy.score(detail, { cpuLabel: candidate.cpuLabel }) : null;
+        const deal: EvaluatedDeal = this.toEvaluatedDeal(
+          candidate,
+          detail,
+          qualifies,
+          reason,
+          result?.score ?? null,
+          result?.isGreatDeal ?? false,
+          isPriority(candidate.cpuLabel, detail.title),
+          // Con el detalle completo: la RAM, el disco y los problemas ya se leen de verdad.
+          qualifies && urgentMatcher.isUrgent(detail),
+          qualifies && highSpecMatcher.isHighSpec(detail),
+          qualifies && isGpuSpecial(detail, config),
+          result?.salePen ?? null,
+        );
+        deal.aboveNormalBudget = qualifies && !withinNormalBudget(detail);
+        return deal;
+      },
+    };
+  }
+
+  /**
+   * Vuelve a evaluar, con las reglas de hoy, lo guardado antes de que se
+   * leyeran las notas del vendedor. Cuando no queda nada pendiente no hace nada.
+   */
+  private async reviewSaved(config: SearchConfig, limit: number): Promise<number> {
+    let saved: SavedCandidate[];
+    try {
+      saved = await this.dealRepository.findUnreviewed(limit);
+    } catch (err) {
+      console.error("Falló la selección de ofertas a revisar:", err);
+      return 0;
+    }
+    if (saved.length === 0) return 0;
+
+    const evaluator = this.createEvaluator(config);
+    for (const item of saved) {
+      try {
+        const detail = await this.marketplace.getDetail(item.itemId);
+        const { qualifies, reason } = evaluateExclusions(evaluator.rules, detail);
+        await this.dealRepository.save(evaluator.toDeal(item, detail, qualifies, reason));
+        if (!detail.available) {
+          const { id, price, bidCount, endDate } = detail;
+          await this.dealRepository.applyStatuses([{ id, available: false, price, bidCount, endDate }]);
+        }
+      } catch (err) {
+        console.error(`Falló la revisión de ${item.itemId}:`, err);
+        // Ya no está en eBay: el estado lo dice, y así no vuelve a la fila.
+        try {
+          const status = await this.marketplace.getStatus(item.itemId);
+          if (!status.available) await this.dealRepository.applyStatuses([status]);
+        } catch {
+          // Se reintenta en la próxima corrida.
+        }
+      }
+    }
+    return saved.length;
   }
 
   private async refreshFromSearch(candidates: Map<string, Candidate>, unseen: Set<string>): Promise<void> {
@@ -392,11 +447,11 @@ export class HuntService {
    * encabeza el dashboard. Lo vendido o terminado se marca y sale del
    * dashboard; lo demás actualiza precio y pujas.
    */
-  private async refreshListings(config: SearchConfig): Promise<void> {
+  private async refreshListings(config: SearchConfig, limit: number): Promise<void> {
     let ids: string[];
     try {
       ids = await this.dealRepository.findListingsToRefresh({
-        limit: config.refreshCallsPerRun,
+        limit,
         staleMinutes: config.refreshStaleMinutes,
         alertWindowMinutes: config.refreshAlertWindowMinutes,
         alertMaxPrice: config.auctionAlertMaxPrice,
@@ -615,7 +670,7 @@ export class HuntService {
   }
 
   private toEvaluatedDeal(
-    candidate: Candidate,
+    candidate: DealSource,
     listing: ListingDetail,
     qualified: boolean,
     rejectReason: string | undefined,
@@ -652,7 +707,7 @@ export class HuntService {
       // Una ESPECIAL GPU siempre es de diseño: se avisa primero y no se pierde por el umbral.
       isGpuDesign: isDesignGrade(gpu) || isGpuSpecialDeal,
       isGpuSpecial: isGpuSpecialDeal,
-      cosmeticNote: withNoDiskNote(findCosmeticNote(listing.title, listing.descriptionText), listing),
+      cosmeticNote: withDefectNote(withNoDiskNote(findCosmeticNote(listing.title, listing.descriptionText), listing), text),
       hasDescription: hasMeaningfulDescription(listing.descriptionText),
       hasBatteryInfo: mentionsBattery(text),
       batteryGrade: extractBatteryGrade(text),
@@ -660,6 +715,7 @@ export class HuntService {
       hasBestOffer: listing.buyingOptions.includes("BEST_OFFER"),
       endDate: listing.endDate,
       bidCount: listing.bidCount,
+      conditionNotes: listing.conditionNotes,
       sellerDescription: listing.sellerDescription,
       sellerDescriptionHtml: listing.sellerDescriptionHtml,
       aspects: listing.aspects,

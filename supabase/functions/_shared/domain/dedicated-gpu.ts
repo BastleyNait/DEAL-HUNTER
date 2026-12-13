@@ -35,6 +35,8 @@ const GPU_PATTERNS: { re: RegExp; build: (m: RegExpMatchArray) => Omit<Dedicated
     re: /\b(?:nvidia\s+)?(?:geforce\s+)?rtx\s*([34568]000)\b(?![\s-]*seri)/i,
     build: (m) => ({ name: `NVIDIA Quadro RTX ${m[1]}`, professional: true }),
   },
+  // "NVIDIA P520": Quadro sin la palabra Quadro.
+  { re: /\bnvidia\s+(p\d{3,4})\b/i, build: (m) => ({ name: `NVIDIA Quadro ${m[1].toUpperCase()}`, professional: true }) },
   { re: /\bnvidia\s+(t\d{3,4})\b/i, build: (m) => ({ name: `NVIDIA ${m[1].toUpperCase()}`, professional: true }) },
   {
     re: /\b(?:nvidia\s+)?(?:geforce\s+)?((?:gtx|rtx)\s*\d{4}(?:\s*ti)?)\b/i,

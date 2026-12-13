@@ -190,6 +190,28 @@ const POLICY_CONTEXT_RE =
 // mira lo que viene justo antes de la frase.
 const POLICY_LOOKBACK_CHARS = 120;
 
+// Muchas descripciones no tienen puntos: la "oración" abarca media publicación y
+// un "units" o "similar" lejano anulaba una falla real.
+const NEARBY_BEFORE = 60;
+const NEARBY_AFTER = 30;
+
+/**
+ * Todas las menciones de `pattern` que hablan del equipo. Como findOutsideContext,
+ * pero `ignoreContext` solo mira lo que está junto a la mención.
+ */
+export function outsideContextMatches(text: string, pattern: RegExp, ignoreContext: RegExp): string[] {
+  const out: string[] = [];
+  for (const match of text.matchAll(new RegExp(pattern.source, `${pattern.flags}g`))) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (NEGATION_BEFORE_RE.test(text.slice(0, start)) || NEGATION_AFTER_RE.test(text.slice(end))) continue;
+    const nearby = sentenceAround(text.slice(Math.max(0, start - NEARBY_BEFORE), end + NEARBY_AFTER), Math.min(start, NEARBY_BEFORE), Math.min(start, NEARBY_BEFORE) + match[0].length);
+    if (ignoreContext.test(nearby)) continue;
+    out.push(match[0]);
+  }
+  return out;
+}
+
 /**
  * Primera mención de `pattern` que habla del equipo, con su contexto, o null.
  * No cuenta si viene negada ("no cracks", "damage free"), ni si la oración o

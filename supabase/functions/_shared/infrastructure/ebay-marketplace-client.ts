@@ -33,6 +33,8 @@ interface EbayItemSummaryDto {
 }
 
 interface EbayItemDetailDto extends EbayItemSummaryDto {
+  /** "Notas del vendedor" de la página: ahí avisan "Camera not working". */
+  conditionDescription?: string;
   description?: string;
   localizedAspects?: { type?: string; name?: string; value?: string }[];
   additionalImages?: { imageUrl?: string }[];
@@ -192,13 +194,16 @@ export class EbayMarketplaceClient implements MarketplaceClient {
     // Los item specifics (Processor, Battery, RAM...) suelen tener datos que no
     // están en la descripción libre, así que entran al mismo texto que evalúan
     // las reglas y el scoring.
-    const descriptionText = [sellerDescription, summary.shortDescription, aspectsToText(dto)]
+    const conditionNotes = stripHtml(dto.conditionDescription ?? "");
+    const descriptionText = [conditionNotes, sellerDescription, summary.shortDescription, aspectsToText(dto)]
       .filter((part) => part.length > 0)
       .join(". ");
 
     return {
       ...summary,
       descriptionText,
+      available: isAvailable(dto),
+      conditionNotes,
       sellerDescription,
       sellerDescriptionHtml: sanitizeHtml(dto.description ?? ""),
       aspects,
@@ -229,21 +234,25 @@ export class EbayMarketplaceClient implements MarketplaceClient {
     }
 
     const dto = (await res.json()) as EbayItemDetailDto;
-    // Una publicación vendida sigue respondiendo 200, pero con disponibilidad
-    // OUT_OF_STOCK. Verificado contra la API real con una ThinkPad vendida.
-    const outOfStock = (dto.estimatedAvailabilities ?? []).some(
-      (a) => a.estimatedAvailabilityStatus === "OUT_OF_STOCK",
-    );
-    const ended = dto.itemEndDate ? new Date(dto.itemEndDate).getTime() <= Date.now() : false;
 
     return {
       id,
-      available: !outOfStock && !ended,
+      available: isAvailable(dto),
       price: currentPrice(dto),
       bidCount: dto.bidCount ?? null,
       endDate: dto.itemEndDate ?? null,
     };
   }
+}
+
+/**
+ * Una publicación vendida sigue respondiendo 200, pero con disponibilidad
+ * OUT_OF_STOCK. Verificado contra la API real con una ThinkPad vendida.
+ */
+function isAvailable(dto: EbayItemDetailDto): boolean {
+  const outOfStock = (dto.estimatedAvailabilities ?? []).some((a) => a.estimatedAvailabilityStatus === "OUT_OF_STOCK");
+  const ended = dto.itemEndDate ? new Date(dto.itemEndDate).getTime() <= Date.now() : false;
+  return !outOfStock && !ended;
 }
 
 function stripHtml(html: string): string {
