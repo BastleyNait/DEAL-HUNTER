@@ -351,12 +351,13 @@ export interface GpuSpecialConfig {
   maxPriceUsd: number;
   /**
    * Bot aparte de estaciones de trabajo (TELEGRAM_WORKSTATION_BOT_TOKEN): solo
-   * avisa una ESPECIAL GPU con gráfica profesional (Quadro, RTX A, T-series,
-   * Radeon Pro) y puntaje de este número o más. El bot principal no avisa las
-   * que solo entran por este carril (pasan los topes normales): esas se ven en
-   * el dashboard.
+   * avisa una estación de trabajo hasta maxPriceUsd cuya ganancia estimada
+   * (venta − (precio + envío) × dólar del día) supere estos soles. Sin
+   * ganancia calculable (subastas, sin venta estimada) no se avisa. El bot
+   * principal no avisa las que solo entran por este carril (pasan los topes
+   * normales): todas se ven igual en el dashboard.
    */
-  workstationAlertMinScore: number;
+  workstationMinProfitPen: number;
 }
 
 /**

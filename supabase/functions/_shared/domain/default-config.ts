@@ -480,15 +480,15 @@ export const DEFAULT_SEARCH_CONFIG: SearchConfig = {
     },
   ],
   /**
-   * ESPECIAL GPU: hasta $500 si la gráfica es buena (P620 o mejor). Es un
+   * ESPECIAL GPU: hasta $400 si la gráfica es buena (P620 o mejor). Es un
    * carril aparte: los topes generales ($200, $220 Lenovo y urgente, $250
    * 16GB+1TB) no cambian. Las búsquedas de gráfica traen hasta este precio.
    * Las que solo entran por acá no van al bot principal (se ven en el
-   * dashboard); el bot de estaciones de trabajo avisa solo las profesionales
-   * con workstationAlertMinScore puntos o más: el mismo puntaje por ganancia
-   * que el resto (70 ≈ S/ 490).
+   * dashboard); el bot de estaciones de trabajo (REVOLT workstations) avisa
+   * solo las que dejan más de workstationMinProfitPen de ganancia estimada.
+   * El resto queda solo en el dashboard.
    */
-  gpuSpecial: { maxPriceUsd: 500, workstationAlertMinScore: 70 },
+  gpuSpecial: { maxPriceUsd: 400, workstationMinProfitPen: 1000 },
   newListingProfiles: [
     { query: "(1135g7, 1145g7, 1155g7, 1165g7, 1185g7, 1195g7)", sort: "newlyListed", maxPages: 1 },
     { query: "(11300h, 11320h, 11370h, 11375h, 11390h, 11400h, 11800h, 11850h)", sort: "newlyListed", maxPages: 1 },

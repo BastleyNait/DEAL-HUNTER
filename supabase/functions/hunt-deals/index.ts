@@ -45,6 +45,7 @@ Deno.serve(async (req) => {
     (config) => createProfitScoringStrategy(config, usdToPen),
     new TelegramNotificationChannel(supabase, usdToPen),
     workstationChannel(usdToPen),
+    usdToPen,
   );
 
   try {

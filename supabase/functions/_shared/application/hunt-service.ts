@@ -21,6 +21,7 @@ import { withDefectNote } from "../domain/declared-defects.ts";
 import { gpuLabel, gpuOf } from "../domain/gpu-priority.ts";
 import { isDesignGrade, vramOfLabel } from "../domain/dedicated-gpu.ts";
 import { isGpuSpecial, isProfessionalGpuLabel } from "../domain/gpu-special.ts";
+import { profitOf } from "../domain/resale-estimate.ts";
 import { createPriorityCheck } from "../domain/priority.ts";
 import { createExclusionRules, createNormalBudgetCheck, evaluateExclusions } from "../rules/exclusion-rules.ts";
 import {
@@ -164,6 +165,8 @@ export class HuntService {
     private readonly notificationChannel: NotificationChannel,
     /** Bot de estaciones de trabajo (ver GpuSpecialConfig). null = no configurado. */
     private readonly workstationChannel: NotificationChannel | null = null,
+    /** Dólar del día, para la ganancia que decide el aviso de estaciones de trabajo. */
+    private readonly usdToPen: number | null = null,
   ) {}
 
   async run(rotationSeed = 0): Promise<RunStats> {
@@ -570,11 +573,16 @@ export class HuntService {
    * Todas quedan igual en el dashboard.
    */
   /**
-   * Bot de estaciones de trabajo: ESPECIAL GPU con gráfica profesional y
-   * puntaje muy alto. Corre aparte del bot principal y nunca lo frena.
+   * Bot de estaciones de trabajo (REVOLT workstations): hasta
+   * gpuSpecial.maxPriceUsd y solo si la ganancia estimada supera
+   * gpuSpecial.workstationMinProfitPen. El resto queda solo en el dashboard.
+   * Corre aparte del bot principal y nunca lo frena.
    */
   private async notifyWorkstations(config: SearchConfig, deals: EvaluatedDeal[]): Promise<void> {
-    if (!this.workstationChannel) return;
+    if (!this.workstationChannel || this.usdToPen == null) return;
+    const usdToPen = this.usdToPen;
+    const profit = (d: EvaluatedDeal): number | null =>
+      d.salePen == null || d.isAuction ? null : profitOf(d.salePen, d.price, { freightUsd: config.shippingUsd, usdToPen });
     const picks = deals
       // Cualquier estación de trabajo (ThinkPad P, ZBook, Precision), con o sin
       // gráfica nombrada. Antes solo las de gráfica profesional del carril
@@ -590,8 +598,9 @@ export class HuntService {
         return vram >= 4 || (vram >= 2 && d.price != null && d.price < 200);
       })
       .filter((d) => !/^Intel (?:i5|Core Ultra 5)\b/.test(d.cpuMatch ?? ""))
-      .filter((d) => (d.score ?? 0) >= config.gpuSpecial.workstationAlertMinScore)
-      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+      .filter((d) => d.price != null && d.price <= config.gpuSpecial.maxPriceUsd)
+      .filter((d) => (profit(d) ?? -Infinity) > config.gpuSpecial.workstationMinProfitPen)
+      .sort((a, b) => (profit(b) ?? 0) - (profit(a) ?? 0));
     for (const deal of picks) {
       try {
         await this.workstationChannel.notify(deal);

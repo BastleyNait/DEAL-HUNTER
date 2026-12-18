@@ -14,6 +14,7 @@ import {
   storeDescriptionToText,
   withStoreLink,
 } from "../_shared/domain/marketplace-text.ts";
+import { marketplaceListingTitle, withTrustLead } from "../_shared/domain/listing-title.ts";
 
 // Se llama desde el navegador (el dashboard, sin login), a diferencia de
 // hunt-deals que solo lo llama el cron. Por eso lleva CORS y un secreto propio
@@ -457,10 +458,13 @@ Deno.serve(async (req) => {
     }
   }
 
-  // Flyer como portada: se arma la imagen final en la nube (DEAL-WEB
-  // /api/flyer), se sube a R2 por la tienda y queda primera en las fotos del
-  // producto. Facebook la toma sola: el publicador relee las fotos de la tienda
-  // antes de postear. Una portada anterior de otro flyer se saca.
+  // Flyer en las fotos: se arma la imagen final en la nube (DEAL-WEB
+  // /api/flyer), se sube a R2 por la tienda y queda ÚLTIMA en las fotos del
+  // producto, como resumen. La primera es una foto real: en el celular un
+  // flyer de portada se lee como publicidad y la gente lo salta. Facebook la
+  // toma sola: el publicador relee las fotos de la tienda antes de postear.
+  // Un flyer anterior de esa laptop (de este u otro flyer) se saca.
+  // (Las acciones siguen llamándose "cover" por compatibilidad con la tabla.)
   if (body.action === "flyer-set-cover" || body.action === "flyer-remove-cover") {
     try {
       const { data: flyer, error } = await supabase
@@ -524,7 +528,7 @@ Deno.serve(async (req) => {
         .eq("cover_product_id", productId)
         .not("cover_url", "is", null);
       const old = new Set((previous ?? []).map((p) => p.cover_url as string));
-      const images = [coverUrl, ...product.images.filter((u) => !old.has(u))];
+      const images = [...product.images.filter((u) => !old.has(u)), coverUrl];
       await store.updateImages(productId, images);
       const facebookPosted = await syncPublication(productId, images);
 
@@ -576,11 +580,12 @@ Deno.serve(async (req) => {
         itemId = `revolt|${productId}`;
         const rate = 3.7;
         const pricePen = product.currency === "PEN" ? Number(product.price) : Number(product.price) * rate;
+        const descriptionText = storeDescriptionToText(product.description);
         const { error: insertError } = await supabase.from("publications").insert({
           item_id: itemId,
           ebay_url: `${storeBaseUrl.replace(/\/$/, "")}/laptops/${product.slug}`,
-          title: marketplaceTitle(product.name),
-          description: storeDescriptionToText(product.description) || product.name,
+          title: marketplaceListingTitle({ ...product, descriptionText }) ?? marketplaceTitle(product.name),
+          description: withTrustLead(descriptionText || product.name),
           price_usd: Math.round((pricePen / rate) * 100) / 100,
           price_pen: pricePen,
           cost_usd: 0,
@@ -631,10 +636,16 @@ Deno.serve(async (req) => {
 
       // Un campo vacío en la tienda no deja el aviso sin texto ni sin fotos:
       // ahí se queda lo que ya estaba.
-      const fresh: Record<string, unknown> = { title: marketplaceTitle(product.name), store_slug: product.slug };
-      // Al final, el enlace a la ficha (o a la tienda si sigue de borrador:
-      // la ficha de un producto inactivo no se ve).
-      const description = storeDescriptionToText(product.description) || String(row.description ?? "").trim();
+      const storeText = storeDescriptionToText(product.description);
+      // Título con modelo y specs ("ThinkPad X1 Yoga i7 12va 16GB 512GB SSD —
+      // Boleta y garantía"); si la ficha no tiene specs, el nombre de la tienda.
+      const title = marketplaceListingTitle({ ...product, descriptionText: storeText }) ?? marketplaceTitle(product.name);
+      const fresh: Record<string, unknown> = { title, store_slug: product.slug };
+      // Arriba, la boleta y la garantía (lo que nos separa de los demás que
+      // venden la misma laptop); al final, el enlace a la ficha (o a la tienda
+      // si sigue de borrador: la ficha de un producto inactivo no se ve).
+      const raw = storeText || String(row.description ?? "").trim();
+      const description = raw ? withTrustLead(raw) : "";
       // REVOLT_STORE_BASE_URL es la URL interna de la API (vercel.app); el
       // cliente tiene que ver el dominio de la tienda.
       const base = (Deno.env.get("REVOLT_STORE_PUBLIC_URL") ?? "https://revolt-laptops.com").replace(/\/+$/, "");
