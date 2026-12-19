@@ -74,6 +74,20 @@ async function canReadPublication(req: Request, itemId: unknown): Promise<boolea
   return !error && !!data;
 }
 
+async function canReadFlyer(req: Request, id: unknown): Promise<boolean> {
+  const key =
+    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || req.headers.get("apikey") || "";
+  if (!key || typeof id !== "string" || !id) return false;
+  const { data, error } = await createClient(Deno.env.get("SUPABASE_URL")!, key, {
+    auth: { persistSession: false },
+  })
+    .from("flyers")
+    .select("id")
+    .eq("id", id)
+    .maybeSingle();
+  return !error && !!data;
+}
+
 // Composition root: arma eBay + Supabase + REVOLT-LAP y los inyecta en
 // PublishService. Un canal nuevo (Facebook vía el worker local, o cualquier
 // otro) no toca este archivo salvo para cablear un StorePublishTarget más.
@@ -92,7 +106,10 @@ Deno.serve(async (req) => {
   // misma puede pedir el texto fresco de la tienda — y solo eso.
   const publishToken = Deno.env.get("PUBLISH_TOKEN");
   const fromDashboard = !!publishToken && req.headers.get("x-publish-token") === publishToken;
-  if (!fromDashboard && !(body.action === "facebook-sync" && (await canReadPublication(req, body.itemId)))) {
+  // El recortador (tu PC, service role) puede reemplazar en la tienda el flyer
+  // que acaba de recortar: solo la service role puede leer la tabla flyers.
+  const fromStudio = body.action === "flyer-set-cover" && (await canReadFlyer(req, body.id));
+  if (!fromDashboard && !fromStudio && !(body.action === "facebook-sync" && (await canReadPublication(req, body.itemId)))) {
     return json({ error: "Unauthorized" }, 401);
   }
 
@@ -527,10 +544,13 @@ Deno.serve(async (req) => {
         .select("id, cover_url")
         .eq("cover_product_id", productId)
         .not("cover_url", "is", null);
+      // En la tienda el flyer va primero (es lo que se ve en el catálogo); en
+      // Facebook va segundo, después de una foto real.
       const old = new Set((previous ?? []).map((p) => p.cover_url as string));
-      const images = [...product.images.filter((u) => !old.has(u)), coverUrl];
+      const real = product.images.filter((u) => !old.has(u));
+      const images = [coverUrl, ...real];
       await store.updateImages(productId, images);
-      const facebookPosted = await syncPublication(productId, images);
+      const facebookPosted = await syncPublication(productId, flyerSecond(images, new Set([coverUrl])));
 
       const others = (previous ?? []).map((p) => p.id).filter((id) => id !== flyer.id);
       if (others.length) {
@@ -651,7 +671,10 @@ Deno.serve(async (req) => {
       const base = (Deno.env.get("REVOLT_STORE_PUBLIC_URL") ?? "https://revolt-laptops.com").replace(/\/+$/, "");
       const pageUrl = product.isActive ? `${base}/laptops/${product.slug}` : base;
       if (description) fresh.description = withStoreLink(description, pageUrl);
-      if (product.images?.length) fresh.image_urls = product.images;
+      if (product.images?.length) {
+        const { data: covers } = await supabase.from("flyers").select("cover_url").in("cover_url", product.images);
+        fresh.image_urls = flyerSecond(product.images, new Set((covers ?? []).map((c) => c.cover_url as string)));
+      }
       // Facebook cobra en soles; si en la tienda quedó en otra moneda se
       // respeta el precio en soles que ya estaba.
       if (product.currency === "PEN" && Number(product.price) > 0) fresh.price_pen = Number(product.price);
@@ -758,3 +781,10 @@ Deno.serve(async (req) => {
     return json({ error: err instanceof Error ? err.message : String(err) }, 500);
   }
 });
+
+/** Para Facebook: una foto real de portada, el flyer segundo y el resto después. */
+function flyerSecond(urls: string[], flyers: Set<string>): string[] {
+  const real = urls.filter((u) => !flyers.has(u));
+  if (!real.length || real.length === urls.length) return urls;
+  return [real[0]!, ...urls.filter((u) => flyers.has(u)), ...real.slice(1)];
+}
