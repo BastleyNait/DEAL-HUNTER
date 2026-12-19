@@ -38,9 +38,9 @@ export function storeDescriptionToText(value: string | null | undefined): string
   });
 
   html = html
-    .replace(/<li\b[^>]*>/gi, "\n• ")
+    .replace(/<li\b[^>]*>/gi, "\n- ")
     // Un <p> dentro de un <li> (así anida TipTap) no abre párrafo nuevo.
-    .replace(/(\n(?:• |\d+\. ))\s*<p\b[^>]*>/gi, "$1")
+    .replace(/(\n(?:- |\d+\. ))\s*<p\b[^>]*>/gi, "$1")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<hr\s*\/?>/gi, "\n\n")
     .replace(/<\/(p|h[1-6]|blockquote|div|ul|ol)>/gi, "\n\n")
@@ -51,9 +51,9 @@ export function storeDescriptionToText(value: string | null | undefined): string
     .map((line) => line.replace(/[ \t ]+/g, " ").trim())
     .join("\n")
     // Las viñetas de una lista van juntas, sin línea en blanco entre ellas.
-    .replace(/\n{2,}(?=(?:• |\d+\. ))/g, (gap, offset: number, all: string) => {
+    .replace(/\n{2,}(?=(?:- |\d+\. ))/g, (gap, offset: number, all: string) => {
       const before = all.slice(0, offset).split("\n").pop() ?? "";
-      return /^(• |\d+\. )/.test(before) ? "\n" : "\n\n";
+      return /^(- |\d+\. )/.test(before) ? "\n" : "\n\n";
     })
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -128,7 +128,9 @@ export function isRichDescription(html: string | null | undefined): boolean {
   return /<(h[1-6]|strong|b)\b/i.test(html ?? "");
 }
 
-export const STORE_LINK_PREFIX = "🛒 Mira fotos y detalles en";
+export const STORE_LINK_PREFIX = "Más fotos:";
+// El prefijo de antes, para reemplazarlo en textos ya guardados.
+const OLD_STORE_LINK_PREFIX = "🛒 Mira fotos y detalles en";
 
 /**
  * Texto para Facebook con el enlace de la tienda al final. Si ya traía un
@@ -138,8 +140,10 @@ export const STORE_LINK_PREFIX = "🛒 Mira fotos y detalles en";
 export function withStoreLink(text: string, url: string): string {
   const body = text
     .split("\n")
-    .filter((line) => !line.startsWith(STORE_LINK_PREFIX))
+    .filter((line) => !line.startsWith(STORE_LINK_PREFIX) && !line.startsWith(OLD_STORE_LINK_PREFIX))
     .join("\n")
     .trim();
-  return `${body}\n\n${STORE_LINK_PREFIX}: ${url}`;
+  // Pegado a "Envíos a todo el Perú…" si el texto termina así; si no, aparte.
+  const sep = /env[ií]os/i.test(body.split("\n").pop() ?? "") ? "\n" : "\n\n";
+  return `${body}${sep}${STORE_LINK_PREFIX} ${url}`;
 }

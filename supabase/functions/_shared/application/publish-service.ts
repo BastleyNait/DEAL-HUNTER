@@ -19,6 +19,7 @@ import {
 import { computeSalePriceUsd } from "../domain/pricing.ts";
 import { extractBatteryPercent, extractRamGb, extractStorageGb } from "../domain/hardware-signals.ts";
 import { detectDedicatedGpu } from "../domain/dedicated-gpu.ts";
+import { listingWarnings } from "../domain/listing-warnings.ts";
 
 /**
  * Orquesta "de un link de eBay a una publicación en la tienda", en dos pasos
@@ -70,6 +71,8 @@ export class PublishService {
       condition: detail.condition,
       images: [detail.imageUrl, ...detail.additionalImages].filter((u): u is string => Boolean(u)),
       cpuMatch: cpu?.label ?? null,
+      // Del texto del vendedor (descripción y notas de condición), no de los item specifics.
+      warnings: listingWarnings(detail.title, `${detail.conditionNotes ?? ""} ${detail.sellerDescription ?? ""}`),
     };
   }
 

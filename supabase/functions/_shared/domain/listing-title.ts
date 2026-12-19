@@ -1,11 +1,10 @@
 /**
- * Título y primera línea del aviso de Facebook Marketplace.
+ * Título y texto del aviso de Facebook Marketplace, y las constantes de garantía.
  *
  * En el celular la gente compara miniaturas de muchos vendedores del mismo
  * modelo: el título tiene que decir QUÉ es ("ThinkPad X1 Yoga i7 12va 16GB
- * 512GB SSD"), no "Laptop Lenovo — de gama alta…". Y lo que separa a REVOLT
- * de los demás que venden las mismas ThinkPad es la boleta y la garantía:
- * eso va en el título y en la primera línea, no solo dentro del flyer.
+ * 512GB SSD"), no "Laptop Lenovo — de gama alta…". La boleta y la garantía van
+ * en la primera línea de la descripción.
  *
  * Sin imports a propósito: se prueba con Node sin tener Deno.
  */
@@ -13,12 +12,24 @@
 /** Meses de garantía. Tiene que coincidir con WARRANTY_MONTHS de REVOLT-LAP (src/lib/config/site.ts). */
 export const WARRANTY_MONTHS = 6;
 
-/** Lo que va al final del título. */
-export const TRUST_TITLE = "Boleta y garantía";
+/** Días de garantía si se compra con descuento o cupón (solo se dice en la tienda, no en Facebook). */
+export const DISCOUNT_WARRANTY_DAYS = 30;
 
-/** Primera línea de la descripción. Empieza con ✅ para poder reemplazarla sin duplicarla. */
-export const TRUST_LEAD = `✅ Con boleta y ${WARRANTY_MONTHS} meses de garantía.`;
-const TRUST_LEAD_RE = /^✅ Con boleta y \d+ meses? de garantía\.?$/u;
+/** Segunda línea de la descripción de la tienda. En Facebook se quita. */
+export const DISCOUNT_WARRANTY_LINE = `Si compras con descuento o cupón, la garantía es de ${DISCOUNT_WARRANTY_DAYS} días.`;
+const DISCOUNT_WARRANTY_RE = /descuento|cup[oó]n/i;
+
+/** Primera línea de la descripción: "Incluye cargador · 6 meses de garantía · boleta". */
+export function warrantyLead(hasCharger: boolean): string {
+  return [hasCharger ? "Incluye cargador" : null, `${WARRANTY_MONTHS} meses de garantía`, "boleta"]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Primera línea para un texto viejo que no la trae (sin decir nada del cargador, que no se sabe). */
+const FALLBACK_LEAD = `Con boleta y ${WARRANTY_MONTHS} meses de garantía.`;
+// La línea vieja con ✅, para no dejarla duplicada en textos guardados antes.
+const OLD_TRUST_LEAD_RE = /^✅ Con boleta y \d+ meses? de garantía\.?$/u;
 
 export interface ListingTitleInput {
   /** Nombre del producto en la tienda (a veces genérico: "Laptop Lenovo — de gama alta…"). */
@@ -37,7 +48,8 @@ const ORDINAL_SUFFIX: Record<number, string> = {
   4: "ta", 5: "ta", 6: "ta", 7: "ma", 8: "va", 9: "na", 10: "ma", 11: "va", 12: "va", 13: "va", 14: "va",
 };
 
-function ordinal(gen: number): string {
+/** 11 -> "11va", 8 -> "8va", 10 -> "10ma". */
+export function ordinal(gen: number): string {
   return `${gen}${ORDINAL_SUFFIX[gen] ?? "va"}`;
 }
 
@@ -117,7 +129,8 @@ export function modelOf(input: ListingTitleInput): string | null {
 }
 
 /**
- * "Lenovo ThinkPad X1 Yoga Gen 7 i7 12va 16GB 512GB SSD — Boleta y garantía".
+ * "Lenovo ThinkPad X1 Yoga Gen 7 i7 12va 16GB 512GB SSD", para fichas viejas
+ * cuyo nombre es el genérico "Laptop <marca> — …".
  * Si no hay modelo ni specs, devuelve null y se usa el nombre de la tienda.
  */
 export function marketplaceListingTitle(input: ListingTitleInput, max = 100): string | null {
@@ -128,7 +141,6 @@ export function marketplaceListingTitle(input: ListingTitleInput, max = 100): st
   const gpu = shortGpu(input.specs);
   if (!model || (!cpu && !ram && !storage)) return null;
 
-  const suffix = ` — ${TRUST_TITLE}`;
   // Si no entra, sale primero la gráfica, después el "SSD", después la marca del modelo.
   const attempts = [
     [model, cpu, ram, storage, gpu],
@@ -138,18 +150,41 @@ export function marketplaceListingTitle(input: ListingTitleInput, max = 100): st
   ];
   for (const parts of attempts) {
     const core = parts.filter(Boolean).join(" ");
-    if (core.length + suffix.length <= max) return core + suffix;
+    if (core.length <= max) return core;
   }
   const core = attempts[attempts.length - 1].filter(Boolean).join(" ");
-  return core.slice(0, max - suffix.length).replace(/\s+\S*$/, "") + suffix;
+  return core.slice(0, max).replace(/\s+\S*$/, "");
 }
 
-/** Pone (o actualiza) la línea de boleta y garantía como primera línea, sin duplicarla. */
-export function withTrustLead(text: string): string {
+const GENERIC_NAME_RE = /^laptop\s+\S+\s*(?:[—–-]|$)/i;
+
+/**
+ * Título del aviso de Facebook: el mismo nombre que tiene en la tienda (el que
+ * se confirmó en el modal "Publicar"). Solo las fichas viejas con el nombre
+ * genérico "Laptop HP — de gama alta…" se rearman con modelo y specs.
+ */
+export function facebookTitle(input: ListingTitleInput, max = 100): string | null {
+  const name = input.name.replace(/\s+/g, " ").trim();
+  if (name && !GENERIC_NAME_RE.test(name)) return name;
+  return marketplaceListingTitle(input, max);
+}
+
+/**
+ * La descripción de la tienda, lista para Facebook: sin la línea de la
+ * garantía con descuento (en Facebook solo van los 6 meses) y, si el texto es
+ * viejo y no arranca con la garantía, con una primera línea que la diga.
+ */
+export function facebookDescription(text: string): string {
   const body = text
     .split("\n")
-    .filter((line) => !TRUST_LEAD_RE.test(line.trim()))
+    .filter((line) => {
+      const t = line.trim();
+      return !OLD_TRUST_LEAD_RE.test(t) && !(/garant[ií]a/i.test(t) && DISCOUNT_WARRANTY_RE.test(t));
+    })
     .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return body ? `${TRUST_LEAD}\n\n${body}` : TRUST_LEAD;
+  const firstLine = body.split("\n")[0] ?? "";
+  if (/garant[ií]a/i.test(firstLine)) return body;
+  return body ? `${FALLBACK_LEAD}\n\n${body}` : FALLBACK_LEAD;
 }
