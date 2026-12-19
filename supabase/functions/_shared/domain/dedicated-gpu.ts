@@ -14,13 +14,15 @@ export interface DedicatedGpu {
   vramGb: number | null;
   /** Línea profesional (Quadro, RTX A, Radeon Pro): certificada para software de CAD. */
   professional: boolean;
+  /** true si la memoria la dice la publicación; false si es la típica del modelo. */
+  vramStated?: boolean;
 }
 
 // Solo nombres que identifican una gráfica dedicada. "Intel UHD", "Iris Xe" o
 // "AMD Radeon Graphics" a secas son integradas y no matchean. "T14"/"P15v" son
 // modelos de ThinkPad: por eso las Quadro de la serie T/P piden "Quadro" o
 // "NVIDIA" delante.
-const GPU_PATTERNS: { re: RegExp; build: (m: RegExpMatchArray) => Omit<DedicatedGpu, "vramGb"> }[] = [
+const GPU_PATTERNS: { re: RegExp; build: (m: RegExpMatchArray) => Omit<DedicatedGpu, "vramGb" | "vramStated"> }[] = [
   {
     re: /\b(?:nvidia\s+)?quadro\s+(?:rtx\s+)?((?:[ptmk]|rtx\s*)\d{3,4}m?)\b/i,
     build: (m) => ({ name: `NVIDIA Quadro ${m[1].toUpperCase().replace(/\s+/g, " ")}`, professional: true }),
@@ -83,10 +85,14 @@ export function detectDedicatedGpu(text: string, aspects: ListingAspect[] = []):
     // La memoria: la que diga cerca del nombre de la gráfica; si no, la típica del modelo.
     const near = source.slice(Math.max(0, (m.index ?? 0) - 40), (m.index ?? 0) + m[0].length + 60);
     const said = near.match(VRAM_RE) ?? source.match(VRAM_RE);
-    const saidGb = said ? Number(said[1] ?? said[2]) : null;
+    // "NVIDIA T500 4GB": la memoria pegada al nombre también la dice el vendedor.
+    const right = source
+      .slice((m.index ?? 0) + m[0].length)
+      .match(/^\s*[-(]?\s*(\d{1,2})\s?gb\b(?!\s*(?:of\s+)?(?:ram|ddr|memory|system))/i);
+    const saidGb = said ? Number(said[1] ?? said[2]) : right ? Number(right[1]) : null;
     const key = gpu.name.replace(/^NVIDIA (?:Quadro |RTX |GeForce )?|^AMD Radeon (?:Pro )?/i, "").toUpperCase();
     const vramGb = saidGb && saidGb <= 24 ? saidGb : (TYPICAL_VRAM_GB[key] ?? null);
-    return { ...gpu, vramGb };
+    return { ...gpu, vramGb, vramStated: Boolean(saidGb && saidGb <= 24) };
   }
   return null;
 }

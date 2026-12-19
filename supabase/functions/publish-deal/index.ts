@@ -14,7 +14,7 @@ import {
   storeDescriptionToText,
   withStoreLink,
 } from "../_shared/domain/marketplace-text.ts";
-import { marketplaceListingTitle, withTrustLead } from "../_shared/domain/listing-title.ts";
+import { facebookDescription, facebookTitle } from "../_shared/domain/listing-title.ts";
 
 // Se llama desde el navegador (el dashboard, sin login), a diferencia de
 // hunt-deals que solo lo llama el cron. Por eso lleva CORS y un secreto propio
@@ -604,8 +604,8 @@ Deno.serve(async (req) => {
         const { error: insertError } = await supabase.from("publications").insert({
           item_id: itemId,
           ebay_url: `${storeBaseUrl.replace(/\/$/, "")}/laptops/${product.slug}`,
-          title: marketplaceListingTitle({ ...product, descriptionText }) ?? marketplaceTitle(product.name),
-          description: withTrustLead(descriptionText || product.name),
+          title: marketplaceTitle(facebookTitle({ ...product, descriptionText }) ?? product.name),
+          description: facebookDescription(descriptionText || product.name),
           price_usd: Math.round((pricePen / rate) * 100) / 100,
           price_pen: pricePen,
           cost_usd: 0,
@@ -657,15 +657,16 @@ Deno.serve(async (req) => {
       // Un campo vacío en la tienda no deja el aviso sin texto ni sin fotos:
       // ahí se queda lo que ya estaba.
       const storeText = storeDescriptionToText(product.description);
-      // Título con modelo y specs ("ThinkPad X1 Yoga i7 12va 16GB 512GB SSD —
-      // Boleta y garantía"); si la ficha no tiene specs, el nombre de la tienda.
-      const title = marketplaceListingTitle({ ...product, descriptionText: storeText }) ?? marketplaceTitle(product.name);
+      // El nombre de la tienda; si es el genérico viejo ("Laptop HP — …"), se
+      // rearma con modelo y specs ("ThinkPad X1 Yoga i7 12va 16GB 512GB SSD").
+      const title = marketplaceTitle(facebookTitle({ ...product, descriptionText: storeText }) ?? product.name);
       const fresh: Record<string, unknown> = { title, store_slug: product.slug };
-      // Arriba, la boleta y la garantía (lo que nos separa de los demás que
-      // venden la misma laptop); al final, el enlace a la ficha (o a la tienda
-      // si sigue de borrador: la ficha de un producto inactivo no se ve).
+      // Arriba, la boleta y los 6 meses de garantía (sin la línea de la
+      // garantía con descuento, que es solo de la tienda); al final, el enlace
+      // a la ficha (o a la tienda si sigue de borrador: la ficha de un producto
+      // inactivo no se ve).
       const raw = storeText || String(row.description ?? "").trim();
-      const description = raw ? withTrustLead(raw) : "";
+      const description = raw ? facebookDescription(raw) : "";
       // REVOLT_STORE_BASE_URL es la URL interna de la API (vercel.app); el
       // cliente tiene que ver el dominio de la tienda.
       const base = (Deno.env.get("REVOLT_STORE_PUBLIC_URL") ?? "https://revolt-laptops.com").replace(/\/+$/, "");

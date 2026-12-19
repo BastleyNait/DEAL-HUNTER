@@ -664,6 +664,8 @@ export interface ResolvedListing {
   condition: string | null;
   images: string[];
   cpuMatch: string | null;
+  /** Frases de eBay que conviene leer antes de publicar ("*READ", "cracked", "no charger"…). */
+  warnings: string[];
 }
 
 /** Lo que el usuario confirma publicar, después de editar el borrador sugerido. */
