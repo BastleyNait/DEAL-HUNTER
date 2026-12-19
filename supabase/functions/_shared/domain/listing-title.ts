@@ -3,22 +3,24 @@
  *
  * En el celular la gente compara miniaturas de muchos vendedores del mismo
  * modelo: el título tiene que decir QUÉ es ("ThinkPad X1 Yoga i7 12va 16GB
- * 512GB SSD"), no "Laptop Lenovo — de gama alta…". Y lo que separa a REVOLT
- * de los demás que venden las mismas ThinkPad es la boleta y la garantía:
- * eso va en el título y en la primera línea, no solo dentro del flyer.
+ * 512GB"), no "Laptop Lenovo — de gama alta…". Lo que separa a REVOLT de los
+ * demás que venden las mismas ThinkPad (garantía y boleta) va en la primera
+ * línea de la descripción y en la franja de la portada.
  *
- * Sin imports a propósito: se prueba con Node sin tener Deno.
+ * Las laptops nuevas ya traen título y texto con el formato de sale-copy.ts;
+ * esto arma el de Facebook para las que se publicaron antes con otro formato.
+ * Se prueba con Node (que entiende TypeScript) sin tener Deno.
  */
+import { facebookDescription, isSaleCopy } from "./sale-copy.ts";
+import { LEAD_LINE } from "./sale-terms.ts";
 
-/** Meses de garantía. Tiene que coincidir con WARRANTY_MONTHS de REVOLT-LAP (src/lib/config/site.ts). */
-export const WARRANTY_MONTHS = 6;
+export { WARRANTY_MONTHS } from "./sale-terms.ts";
 
-/** Lo que va al final del título. */
-export const TRUST_TITLE = "Boleta y garantía";
-
-/** Primera línea de la descripción. Empieza con ✅ para poder reemplazarla sin duplicarla. */
-export const TRUST_LEAD = `✅ Con boleta y ${WARRANTY_MONTHS} meses de garantía.`;
-const TRUST_LEAD_RE = /^✅ Con boleta y \d+ meses? de garantía\.?$/u;
+/** Primera línea de la descripción de Facebook (la misma de las laptops nuevas). */
+export const TRUST_LEAD = LEAD_LINE;
+// Reconoce las versiones anteriores de la línea, para reemplazarlas sin duplicarla.
+const TRUST_LEAD_RE =
+  /^(?:✅ (?:Con boleta y \d+ meses? de garantía|\d+ meses? de garantía y boleta)\.?|Incluye cargador · .*)$/u;
 
 export interface ListingTitleInput {
   /** Nombre del producto en la tienda (a veces genérico: "Laptop Lenovo — de gama alta…"). */
@@ -70,12 +72,12 @@ function shortRam(ram: string | null | undefined): string | null {
   return m ? `${m[1]}GB` : null;
 }
 
-/** "512GB NVMe SSD" → "512GB SSD"; "1TB SSD" → "1TB SSD". */
+/** "512GB NVMe SSD" → "512GB"; "1TB SSD" → "1TB"; un disco mecánico lleva "HDD". */
 function shortStorage(storage: string | null | undefined): string | null {
   const m = /(\d+(?:\.\d+)?)\s?(tb|gb)/i.exec(storage ?? "");
   if (!m) return null;
-  const kind = /\bhdd\b/i.test(storage ?? "") ? "HDD" : "SSD";
-  return `${m[1]}${m[2].toUpperCase()} ${kind}`;
+  const hdd = /\bhdd\b/i.test(storage ?? "") ? " HDD" : "";
+  return `${m[1]}${m[2].toUpperCase()}${hdd}`;
 }
 
 /** "NVIDIA RTX A2000 4GB" → "RTX A2000 4GB"; solo si es corta. */
@@ -88,7 +90,7 @@ function shortGpu(specs: ListingTitleInput["specs"]): string | null {
 
 // Donde empieza la ficha dentro de un nombre: CPU, RAM/disco, pantalla, Windows, separadores.
 const SPEC_START_RE =
-  /\b(?:i[3579][\s-]?\d{3,5}[a-z0-9]{0,3}\b|ryzen\s*\d|core\b|intel\b|amd\b|\d{1,3}\s?gb\b|\d\s?tb\b|win(?:dows)?\s?1[01]\b|1[1-7](?:\.\d)?\s?(?:"|”|''|in\b|inch|pulgadas)|fhd|uhd|qhd|touch)|\||\s[-–—]\s|\(|,/i;
+  /\b(?:i[3579](?:[\s-]?\d{3,5}[a-z0-9]{0,3})?\b|ryzen\s*\d|core\b|intel\b|amd\b|\d{1,3}\s?gb\b|\d\s?tb\b|win(?:dows)?\s?1[01]\b|1[1-7](?:\.\d)?\s?(?:"|”|''|in\b|inch|pulgadas)|fhd|uhd|qhd|touch)|\||\s[-–—]\s|\(|,/i;
 
 function cutAtSpecs(text: string): string {
   const m = SPEC_START_RE.exec(text);
@@ -117,10 +119,13 @@ export function modelOf(input: ListingTitleInput): string | null {
 }
 
 /**
- * "Lenovo ThinkPad X1 Yoga Gen 7 i7 12va 16GB 512GB SSD — Boleta y garantía".
+ * "Lenovo ThinkPad X1 Yoga Gen 7 i7 12va 16GB 512GB RTX A500 4GB".
  * Si no hay modelo ni specs, devuelve null y se usa el nombre de la tienda.
  */
 export function marketplaceListingTitle(input: ListingTitleInput, max = 100): string | null {
+  // Las nuevas ya se llaman "HP EliteBook 840 G8 14\" i5 11va 16GB 512GB SSD": se usa tal cual.
+  const name = input.name.replace(/\s+/g, " ").trim();
+  if (!/^laptop\s/i.test(name) && /\d\s?(?:gb|tb)\b/i.test(name) && name.length <= max) return name;
   const model = modelOf(input);
   const cpu = shortCpu(input.processor);
   const ram = shortRam(input.ram);
@@ -128,24 +133,22 @@ export function marketplaceListingTitle(input: ListingTitleInput, max = 100): st
   const gpu = shortGpu(input.specs);
   if (!model || (!cpu && !ram && !storage)) return null;
 
-  const suffix = ` — ${TRUST_TITLE}`;
-  // Si no entra, sale primero la gráfica, después el "SSD", después la marca del modelo.
+  // Si no entra, sale primero la gráfica, después la marca del modelo.
   const attempts = [
     [model, cpu, ram, storage, gpu],
     [model, cpu, ram, storage],
-    [model, cpu, ram, storage?.replace(/ SSD$/, "")],
-    [model.replace(/^(lenovo|dell|hp|asus|acer|microsoft|apple|msi|samsung|lg)\s+/i, ""), cpu, ram, storage?.replace(/ SSD$/, "")],
+    [model.replace(/^(lenovo|dell|hp|asus|acer|microsoft|apple|msi|samsung|lg)\s+/i, ""), cpu, ram, storage],
   ];
   for (const parts of attempts) {
-    const core = parts.filter(Boolean).join(" ");
-    if (core.length + suffix.length <= max) return core + suffix;
+    const title = parts.filter(Boolean).join(" ");
+    if (title.length <= max) return title;
   }
-  const core = attempts[attempts.length - 1].filter(Boolean).join(" ");
-  return core.slice(0, max - suffix.length).replace(/\s+\S*$/, "") + suffix;
+  return attempts[attempts.length - 1].filter(Boolean).join(" ").slice(0, max).replace(/\s+\S*$/, "");
 }
 
 /** Pone (o actualiza) la línea de boleta y garantía como primera línea, sin duplicarla. */
 export function withTrustLead(text: string): string {
+  if (isSaleCopy(text)) return facebookDescription(text);
   const body = text
     .split("\n")
     .filter((line) => !TRUST_LEAD_RE.test(line.trim()))

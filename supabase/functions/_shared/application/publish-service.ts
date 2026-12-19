@@ -9,13 +9,8 @@ import type {
 } from "../domain/types.ts";
 import { createCpuMatcher } from "../cpu/cpu-matcher.ts";
 import { parseEbayItemId } from "../domain/ebay-url.ts";
-import {
-  brandFromTitle,
-  ruleBasedMarketingCopy,
-  simplifyCpu,
-  storeConditionGrade,
-  type MarketingCopyGenerator,
-} from "../domain/marketing-copy.ts";
+import { brandFromTitle, simplifyCpu, storeConditionGrade } from "../domain/marketing-copy.ts";
+import { facebookDescription, isSaleCopy, riskWarnings, saleTitle, storeDescription } from "../domain/sale-copy.ts";
 import { computeSalePriceUsd } from "../domain/pricing.ts";
 import { extractBatteryPercent, extractRamGb, extractStorageGb } from "../domain/hardware-signals.ts";
 import { detectDedicatedGpu } from "../domain/dedicated-gpu.ts";
@@ -32,7 +27,6 @@ export class PublishService {
     private readonly marketplace: MarketplaceClient,
     private readonly storeTarget: StorePublishTarget,
     private readonly publications: PublicationRepository,
-    private readonly copyGenerator: MarketingCopyGenerator = ruleBasedMarketingCopy,
   ) {}
 
   async resolve(urlOrId: string): Promise<ResolvedListing> {
@@ -46,14 +40,8 @@ export class PublishService {
     const cpuMatcher = createCpuMatcher(config);
     const cpu = cpuMatcher.match(detail.title) ?? cpuMatcher.match(`${detail.title} ${detail.descriptionText}`);
 
-    const copy = this.copyGenerator.generate({
-      title: detail.title,
-      descriptionText: detail.descriptionText,
-      condition: detail.condition,
-      aspects: detail.aspects,
-      cpuLabel: cpu?.label ?? null,
-      modelTiers: config.modelTiers,
-    });
+    // Título y texto solo con lo que trae eBay (sale-copy.ts): nada se deduce.
+    const description = storeDescription(detail.aspects);
 
     const suggestedPrice =
       detail.price != null
@@ -64,8 +52,10 @@ export class PublishService {
       itemId,
       url: detail.url,
       title: detail.title,
-      suggestedTitle: copy.title,
-      suggestedDescription: copy.description,
+      suggestedTitle: saleTitle({ title: detail.title, aspects: detail.aspects }),
+      suggestedDescription: description,
+      facebookDescription: facebookDescription(description),
+      warnings: riskWarnings(detail.title, detail.descriptionText),
       priceUsd: suggestedPrice,
       condition: detail.condition,
       images: [detail.imageUrl, ...detail.additionalImages].filter((u): u is string => Boolean(u)),
@@ -128,7 +118,8 @@ export class PublishService {
       itemId: draft.itemId,
       ebayUrl: draft.ebayUrl,
       title: draft.title,
-      description: draft.description,
+      // En la cola de Facebook va la versión sin la nota de descuento.
+      description: isSaleCopy(draft.description) ? facebookDescription(draft.description) : draft.description,
       priceUsd: draft.priceUsd,
       pricePen: draft.pricePen,
       costUsd: draft.costUsd,
