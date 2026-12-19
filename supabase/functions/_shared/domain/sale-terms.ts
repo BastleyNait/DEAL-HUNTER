@@ -7,14 +7,12 @@
  */
 export const WARRANTY_MONTHS = 6;
 
-/** Garantía cuando se compra con descuento o cupón. */
-export const DISCOUNT_WARRANTY_DAYS = 30;
-
-/** Primera línea, igual en la tienda y en Facebook. */
+/**
+ * Primera línea, igual en la tienda y en Facebook. La garantía de 30 días
+ * cuando se pide rebaja NO va en el texto: la tienda la muestra en un recuadro
+ * aparte, bajo la descripción (REVOLT-LAP, siteConfig.product.discountNote).
+ */
 export const LEAD_LINE = `Incluye cargador · ${WARRANTY_MONTHS} meses de garantía · boleta`;
-
-/** Segunda línea, solo en la ficha de la tienda (en Facebook no se habla de descuentos). */
-export const DISCOUNT_NOTE = `Si compras con descuento o cupón, la garantía es de ${DISCOUNT_WARRANTY_DAYS} días.`;
 
 /** Control de calidad en una sola línea, solo en la ficha de la tienda. */
 export const QUALITY_LINE = "Control de calidad REVOLT: cada equipo pasa diagnóstico y pruebas antes de publicarse.";

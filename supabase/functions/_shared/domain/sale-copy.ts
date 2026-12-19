@@ -1,6 +1,6 @@
 import type { ListingAspect } from "./types.ts";
 import { shortCpu } from "./listing-title.ts";
-import { CONDITION_LINE, DELIVERY_LINE, DISCOUNT_NOTE, LEAD_LINE, QUALITY_LINE } from "./sale-terms.ts";
+import { CONDITION_LINE, DELIVERY_LINE, LEAD_LINE, QUALITY_LINE } from "./sale-terms.ts";
 
 /**
  * Título y descripción de una laptop nueva, armados SOLO con lo que trae eBay.
@@ -9,8 +9,8 @@ import { CONDITION_LINE, DELIVERY_LINE, DISCOUNT_NOTE, LEAD_LINE, QUALITY_LINE }
  *   ni la basura del título de eBay ("*READ", "Win 11 Pro", "@2.6GHz").
  * - Descripción: texto plano, sin emojis. La lista sale de los item specifics;
  *   si eBay no trae un dato, esa línea no va. Nada se deduce ni se inventa.
- * - Hay dos versiones: la de la tienda (con la nota de descuento y el control
- *   de calidad) y la de Facebook (sin esas dos líneas).
+ * - Hay dos versiones: la de la tienda (con el control de calidad en una
+ *   línea) y la de Facebook (sin esa línea).
  *
  * Si algo del título o de las notas de eBay huele a problema ("*READ", "for
  * parts", "missing"…), riskWarnings lo devuelve para mostrarlo en el modal.
@@ -179,7 +179,7 @@ export function saleTitle(input: SaleCopyInput, max = 100): string {
 /** La descripción para la ficha de la tienda (la que se guarda). */
 export function storeDescription(aspects: ListingAspect[]): string {
   const specs = specLines(aspects).map((s) => `- ${s.label}: ${s.value}`);
-  return [LEAD_LINE, DISCOUNT_NOTE, "", ...specs, ...(specs.length ? [""] : []), QUALITY_LINE, "", CONDITION_LINE, DELIVERY_LINE].join(
+  return [LEAD_LINE, "", ...specs, ...(specs.length ? [""] : []), QUALITY_LINE, "", CONDITION_LINE, DELIVERY_LINE].join(
     "\n",
   );
 }
@@ -192,8 +192,8 @@ export function isSaleCopy(text: string): boolean {
 }
 
 /**
- * La versión de Facebook de una descripción de la tienda: sin la nota de
- * descuento ni el control de calidad, y con las viñetas como "- " (la tienda
+ * La versión de Facebook de una descripción de la tienda: sin el control de
+ * calidad (ni la nota de descuento que llevaron algunas de prueba), y con las viñetas como "- " (la tienda
  * las devuelve como "• " al pasarlas a texto).
  */
 export function facebookDescription(storeText: string): string {
