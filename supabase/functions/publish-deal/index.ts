@@ -545,12 +545,12 @@ Deno.serve(async (req) => {
         .eq("cover_product_id", productId)
         .not("cover_url", "is", null);
       // En la tienda el flyer va primero (es lo que se ve en el catálogo); en
-      // Facebook va segundo, después de una foto real.
+      // Facebook va al final, y la portada es una foto real.
       const old = new Set((previous ?? []).map((p) => p.cover_url as string));
       const real = product.images.filter((u) => !old.has(u));
       const images = [coverUrl, ...real];
       await store.updateImages(productId, images);
-      const facebookPosted = await syncPublication(productId, flyerSecond(images, new Set([coverUrl])));
+      const facebookPosted = await syncPublication(productId, flyerLast(images, new Set([coverUrl])));
 
       const others = (previous ?? []).map((p) => p.id).filter((id) => id !== flyer.id);
       if (others.length) {
@@ -673,7 +673,7 @@ Deno.serve(async (req) => {
       if (description) fresh.description = withStoreLink(description, pageUrl);
       if (product.images?.length) {
         const { data: covers } = await supabase.from("flyers").select("cover_url").in("cover_url", product.images);
-        fresh.image_urls = flyerSecond(product.images, new Set((covers ?? []).map((c) => c.cover_url as string)));
+        fresh.image_urls = flyerLast(product.images, new Set((covers ?? []).map((c) => c.cover_url as string)));
       }
       // Facebook cobra en soles; si en la tienda quedó en otra moneda se
       // respeta el precio en soles que ya estaba.
@@ -782,9 +782,9 @@ Deno.serve(async (req) => {
   }
 });
 
-/** Para Facebook: una foto real de portada, el flyer segundo y el resto después. */
-function flyerSecond(urls: string[], flyers: Set<string>): string[] {
+/** Para Facebook: las fotos reales primero y el flyer al final. */
+function flyerLast(urls: string[], flyers: Set<string>): string[] {
   const real = urls.filter((u) => !flyers.has(u));
   if (!real.length || real.length === urls.length) return urls;
-  return [real[0]!, ...urls.filter((u) => flyers.has(u)), ...real.slice(1)];
+  return [...real, ...urls.filter((u) => flyers.has(u))];
 }
