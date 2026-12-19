@@ -57,7 +57,7 @@ export function shortCpu(processor: string | null | undefined): string | null {
   const intel = /\bi([3579])(?:[\s-]?(\d{4,5}))?/i.exec(p);
   if (!intel) return null;
   // La generación que escribió el dueño en la ficha manda; si no, del número de modelo.
-  const declared = /(\d{1,2})\s*(?:\.\s*)?(?:ª|a|va|ma|na|ta)?\.?\s*gen/i.exec(p);
+  const declared = /(\d{1,2})\s*(?:\.\s*)?(?:ª|a|va|ma|na|ta|st|nd|rd|th)?\.?\s*gen/i.exec(p);
   let gen: number | null = declared ? Number(declared[1]) : null;
   if (gen == null && intel[2]) {
     const digits = intel[2];

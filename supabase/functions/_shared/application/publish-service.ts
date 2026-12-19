@@ -41,7 +41,7 @@ export class PublishService {
     const cpu = cpuMatcher.match(detail.title) ?? cpuMatcher.match(`${detail.title} ${detail.descriptionText}`);
 
     // Título y texto solo con lo que trae eBay (sale-copy.ts): nada se deduce.
-    const description = storeDescription(detail.aspects);
+    const description = storeDescription(detail.aspects, detail.condition);
 
     const suggestedPrice =
       detail.price != null
@@ -52,7 +52,7 @@ export class PublishService {
       itemId,
       url: detail.url,
       title: detail.title,
-      suggestedTitle: saleTitle({ title: detail.title, aspects: detail.aspects }),
+      suggestedTitle: saleTitle({ title: detail.title, aspects: detail.aspects, condition: detail.condition }),
       suggestedDescription: description,
       facebookDescription: facebookDescription(description),
       warnings: riskWarnings(detail.title, detail.descriptionText),

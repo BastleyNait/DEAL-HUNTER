@@ -1,6 +1,6 @@
 import type { ListingAspect } from "./types.ts";
 import { shortCpu } from "./listing-title.ts";
-import { CONDITION_LINE, DELIVERY_LINE, LEAD_LINE, QUALITY_LINE } from "./sale-terms.ts";
+import { CONVERTIBLE_USE_LINE, DELIVERY_LINE, GPU_USE_LINE, LEAD_LINE } from "./sale-terms.ts";
 
 /**
  * Título y descripción de una laptop nueva, armados SOLO con lo que trae eBay.
@@ -9,8 +9,8 @@ import { CONDITION_LINE, DELIVERY_LINE, LEAD_LINE, QUALITY_LINE } from "./sale-t
  *   ni la basura del título de eBay ("*READ", "Win 11 Pro", "@2.6GHz").
  * - Descripción: texto plano, sin emojis. La lista sale de los item specifics;
  *   si eBay no trae un dato, esa línea no va. Nada se deduce ni se inventa.
- * - Hay dos versiones: la de la tienda (con el control de calidad en una
- *   línea) y la de Facebook (sin esa línea).
+ * - La de Facebook es la misma, con "Más fotos: <link de la ficha>" al final
+ *   (se agrega al sincronizar, cuando ya existe la ficha).
  *
  * Si algo del título o de las notas de eBay huele a problema ("*READ", "for
  * parts", "missing"…), riskWarnings lo devuelve para mostrarlo en el modal.
@@ -20,6 +20,8 @@ export interface SaleCopyInput {
   /** Título original de eBay. */
   title: string;
   aspects: ListingAspect[];
+  /** Estado de eBay ("Used", "Very Good - Refurbished"…). */
+  condition?: string | null;
 }
 
 export interface SpecLine {
@@ -102,18 +104,58 @@ function screenValue(aspects: ListingAspect[]): string | null {
     .join(", ");
 }
 
-const NO_SYSTEM = /\bno\b|not included|without|none|sin sistema/i;
+/** El estado de eBay en castellano; si no se reconoce, tal cual. */
+const CONDITIONS: [RegExp, string][] = [
+  [/^new$/i, "Nuevo"],
+  [/open box/i, "Nuevo, caja abierta"],
+  [/excellent.*refurb/i, "Reacondicionado, excelente estado"],
+  [/very good.*refurb/i, "Reacondicionado, muy buen estado"],
+  [/good.*refurb/i, "Reacondicionado, buen estado"],
+  [/refurb/i, "Reacondicionado"],
+  [/for parts|not working/i, "Para repuestos / no funciona"],
+  [/^used$|pre-?owned/i, "Usado"],
+];
+
+export function conditionValue(condition: string | null | undefined): string | null {
+  const c = (condition ?? "").trim();
+  if (!c) return null;
+  return CONDITIONS.find(([re]) => re.test(c))?.[1] ?? c;
+}
+
+/** La gráfica dedicada NVIDIA, solo si eBay la declara ("NVIDIA T500", "GeForce MX450"…). */
+function nvidiaGpu(aspects: ListingAspect[]): string | null {
+  const gpu = aspect(aspects, /^gpu$/i, /^graphics processing type$/i);
+  if (!gpu || !/nvidia|geforce|quadro|rtx|gtx/i.test(gpu)) return null;
+  return gpu.replace(/^nvidia\s+/i, "NVIDIA ").replace(/\bnvidia\b/i, "NVIDIA");
+}
+
+/** Memoria de la gráfica dedicada ("4GB"), si eBay la trae. */
+function gpuMemory(aspects: ListingAspect[]): string | null {
+  return capacity(aspect(aspects, /^(?:dedicated )?graphics memory(?: capacity)?$/i, /^(?:gpu|video) memory$/i));
+}
+
+/** Convertible (2 en 1) solo si eBay lo dice: en Features, Type o Form Factor. */
+function isConvertible(aspects: ListingAspect[]): boolean {
+  const text = [aspect(aspects, /^features$/i), aspect(aspects, /^type$/i), aspect(aspects, /^form factor$/i)].join(" ");
+  return /2[\s-]?in[\s-]?1|convertible|360/i.test(text);
+}
+
+/** La línea de uso, solo si aplica según eBay. */
+export function usageLine(aspects: ListingAspect[]): string | null {
+  if (nvidiaGpu(aspects)) return GPU_USE_LINE;
+  if (isConvertible(aspects) && isTouch(aspects)) return CONVERTIBLE_USE_LINE;
+  return null;
+}
 
 /** La lista de la descripción: solo lo que trae eBay, en este orden. */
-export function specLines(aspects: ListingAspect[]): SpecLine[] {
-  const system = aspect(aspects, /^operating system$/i);
+export function specLines(aspects: ListingAspect[], condition?: string | null): SpecLine[] {
   const lines: [string, string | null][] = [
     ["Procesador", processorValue(aspects)],
     ["RAM", capacity(aspect(aspects, /^ram size$/i, /^ram$/i))],
     ["Disco", diskValue(aspects)],
     ["Gráfica", aspect(aspects, /^gpu$/i)],
     ["Pantalla", screenValue(aspects)],
-    ["Sistema", system && !NO_SYSTEM.test(system) ? system : null],
+    ["Estado", conditionValue(condition)],
   ];
   return lines.filter((l): l is [string, string] => !!l[1]).map(([label, value]) => ({ label, value }));
 }
@@ -161,27 +203,38 @@ export function saleTitle(input: SaleCopyInput, max = 100): string {
   const brand = brandOf(aspects, title);
   const model = modelOf(aspects, title, brand);
   const size = screenSize(aspects, title);
+  // El procesador de eBay manda; si no trae el número de modelo ("Intel Core
+  // i7 11th Gen."), se usa la generación que declara o el modelo del título.
   // Del título, solo el modelo del procesador: "T14 Gen 1" no es la generación.
-  const cpu = shortCpu(processorValue(aspects) ?? INTEL_MODEL.exec(title)?.[0] ?? RYZEN_MODEL.exec(title)?.[0] ?? null);
+  const declared = processorValue(aspects);
+  const fromTitle = INTEL_MODEL.exec(title)?.[0] ?? RYZEN_MODEL.exec(title)?.[0] ?? null;
+  const cpu =
+    (declared && /\d{4}/.test(declared) ? shortCpu(declared) : null) ??
+    (declared && /gen/i.test(declared) ? shortCpu(declared) : null) ??
+    shortCpu(fromTitle) ??
+    shortCpu(declared);
   const ram = capacity(aspect(aspects, /^ram size$/i, /^ram$/i)) ?? capacity(/\b(\d{1,2})\s?gb\s*(?:of\s+)?(?:ram|ddr\d?|memory)\b/i.exec(title)?.[0] ?? null);
   const disk = diskValue(aspects) ?? capacity(/\b(\d{3,4}\s?gb|\d\s?tb)\s*(?:ssd|nvme|m\.?2)/i.exec(title)?.[1] ?? null);
 
-  const parts = [brand, model, size ? `${size}"` : null, cpu, ram, disk];
-  const full = parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  const nvidia = nvidiaGpu(aspects);
+  const gpu = nvidia ? [nvidia, gpuMemory(aspects)].filter(Boolean).join(" ") : null;
+  const convertible = isConvertible(aspects) && isTouch(aspects) ? "2 en 1 táctil" : null;
+
+  const join = (parts: (string | null)[]) => parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  const full = join([brand, model, size ? `${size}"` : null, cpu, ram, disk, gpu, convertible]);
   if (full.length <= max) return full;
   // Si no entra (modelos larguísimos), sale primero la pantalla.
-  const shorter = [brand, model, cpu, ram, disk].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  const shorter = join([brand, model, cpu, ram, disk, gpu, convertible]);
   return shorter.length <= max ? shorter : shorter.slice(0, max).replace(/\s+\S*$/, "");
 }
 
 // ---------- descripción ----------
 
 /** La descripción para la ficha de la tienda (la que se guarda). */
-export function storeDescription(aspects: ListingAspect[]): string {
-  const specs = specLines(aspects).map((s) => `- ${s.label}: ${s.value}`);
-  return [LEAD_LINE, "", ...specs, ...(specs.length ? [""] : []), QUALITY_LINE, "", CONDITION_LINE, DELIVERY_LINE].join(
-    "\n",
-  );
+export function storeDescription(aspects: ListingAspect[], condition?: string | null): string {
+  const use = usageLine(aspects);
+  const specs = specLines(aspects, condition).map((s) => `- ${s.label}: ${s.value}`);
+  return [LEAD_LINE, ...(use ? [use] : []), "", ...specs, ...(specs.length ? [""] : []), DELIVERY_LINE].join("\n");
 }
 
 const STORE_ONLY_LINE = /^(?:Si compras con descuento|Control de calidad REVOLT)/i;
@@ -204,8 +257,8 @@ export function facebookDescription(storeText: string): string {
     .map((line) => line.replace(/^\s*•\s+/, "- "))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
-    // La tienda devuelve cada línea como párrafo: estado y entrega van juntas.
-    .replace(/^(Estado: .*)\n\n(Entrega en .*)$/m, "$1\n$2")
+    // La tienda devuelve cada línea como párrafo: la de uso va pegada a la primera.
+    .replace(/^(Incluye cargador · .*)\n\n((?:Con gráfica NVIDIA|Laptop y tablet en uno).*)$/m, "$1\n$2")
     .trim();
 }
 

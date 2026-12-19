@@ -128,7 +128,9 @@ export function isRichDescription(html: string | null | undefined): boolean {
   return /<(h[1-6]|strong|b)\b/i.test(html ?? "");
 }
 
-export const STORE_LINK_PREFIX = "🛒 Mira fotos y detalles en";
+export const STORE_LINK_PREFIX = "Más fotos";
+/** Prefijos de enlaces de versiones anteriores: se reemplazan, no se duplican. */
+const OLD_LINK_PREFIXES = ["🛒 Mira fotos y detalles en", STORE_LINK_PREFIX + ":"];
 
 /**
  * Texto para Facebook con el enlace de la tienda al final. Si ya traía un
@@ -138,7 +140,7 @@ export const STORE_LINK_PREFIX = "🛒 Mira fotos y detalles en";
 export function withStoreLink(text: string, url: string): string {
   const body = text
     .split("\n")
-    .filter((line) => !line.startsWith(STORE_LINK_PREFIX))
+    .filter((line) => !OLD_LINK_PREFIXES.some((p) => line.trim().startsWith(p)))
     .join("\n")
     .trim();
   return `${body}\n\n${STORE_LINK_PREFIX}: ${url}`;
